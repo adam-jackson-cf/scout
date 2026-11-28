@@ -177,12 +177,22 @@ func parseEvents(raw []byte) []event {
 
 func (l *listing) assign(raw map[string]map[string]bool) {
 	t := l.col.Tiers
-	base, boundary := raw[""], raw[t.Boundary]
-	deferred, both := raw[t.Deferred], raw[t.Boundary+","+t.Deferred]
+	base, boundary := l.known(raw[""]), l.known(raw[t.Boundary])
+	deferred, both := l.known(raw[t.Deferred]), l.known(raw[t.Boundary+","+t.Deferred])
 	l.byTier[TierT1] = base
 	l.byTier[TierT2] = minus(boundary, base)
 	l.byTier[TierT1Deferred] = minus(deferred, base)
 	l.byTier[TierT2Deferred] = minus(minus(both, boundary), deferred)
+}
+
+func (l *listing) known(ids map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k := range ids {
+		if _, ok := l.byKey[k]; ok {
+			out[k] = true
+		}
+	}
+	return out
 }
 
 func minus(a, b map[string]bool) map[string]bool {
