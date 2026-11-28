@@ -17,8 +17,9 @@ import (
 type Mode string
 
 const (
-	Commit Mode = "commit"
-	CI     Mode = "ci"
+	Commit   Mode = "commit"
+	CI       Mode = "ci"
+	Deferred Mode = "deferred"
 )
 
 type Finding struct {
@@ -63,7 +64,7 @@ type Check struct {
 
 func (c Check) Runs(m Mode) bool {
 	if len(c.Modes) == 0 {
-		return true
+		return m != Deferred
 	}
 	for _, x := range c.Modes {
 		if x == m {

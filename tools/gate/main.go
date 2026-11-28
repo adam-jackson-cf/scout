@@ -48,7 +48,7 @@ func run(args []string) int {
 		return 2
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|list [--base REF] [--only NAME,...] [--path P ...]")
+		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|deferred|list [--base REF] [--only NAME,...] [--path P ...]")
 		return 2
 	}
 	mode := args[0]
@@ -67,7 +67,7 @@ func run(args []string) int {
 		}
 		return 0
 	}
-	if mode != string(check.Commit) && mode != string(check.CI) {
+	if mode != string(check.Commit) && mode != string(check.CI) && mode != string(check.Deferred) {
 		fmt.Fprintf(os.Stderr, "gate: unknown mode %q\n", mode)
 		return 2
 	}

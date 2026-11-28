@@ -286,6 +286,11 @@ file = ".github/workflows/gate.yml"
 ref = "go run ./tools/gate ci"
 status = "gate"
 
+[[claim.enforced_by]]
+point = "later"
+file = ".github/workflows/deferred.yml"
+ref = "go run ./tools/gate deferred"
+
 [[claim.canary]]
 command = ["go", "run", "./tools/gate", "ci", "--only", "test.placement", "--path", "{fixture}"]
 passing = "tools/gate/testdata/canary/test-placement/compliant"
@@ -380,6 +385,30 @@ passing = "tools/gate/testdata/canary/test-user-data/compliant"
 violating = "tools/gate/testdata/canary/test-user-data/violating"
 expect = "TEST.user-data-guard: TestTotalRecordsItsResult tried to write under the real home directory"
 rule = "TEST.user-data-guard"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.tiers", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-deferral/compliant"
+violating = "tools/gate/testdata/canary/test-deferral/unapproved"
+expect = "TEST.tier-selectors: TestTotalOfLargeInputStaysExact is deferred (t2-deferred) without an unexpired [[exception]] approving it"
+rule = "TEST.tier-selectors"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.tiers", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-deferral/compliant"
+violating = "tools/gate/testdata/canary/test-deferral/stale"
+expect = "TEST.tier-selectors: [[exception]] tools/gate/testdata/canary/test-deferral/stale/engine/large_input_test.go::TestTotalOfLargeInputStaysExact approves a deferral, but no deferred test has that ID"
+rule = "TEST.tier-selectors"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "deferred", "--only", "test.run", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-deferral/compliant"
+violating = "tools/gate/testdata/canary/test-deferral/failing"
+expect = "TEST.failure-propagation: TestTotalOfLargeInputStaysExact failed in t2-deferred"
+rule = "TEST.failure-propagation"
 timeout_seconds = 120
 
 [[claim]]
@@ -1086,6 +1115,22 @@ path = "internal/engine/ranking*"
 reason = "tier split of existing tests; restructure deferred"
 approved_by = "owner, 2026-11-27"
 expires = "2027-02-27"
+
+[[exception]]
+rule = "TEST.tier-selectors"
+check = "test.deferral"
+path = "tools/gate/testdata/canary/test-deferral/compliant/engine/large_input_test.go::TestTotalOfLargeInputStaysExact"
+reason = "canary fixture for deferral approvals; the main gate excludes tools/gate/testdata, so only the test.deferral canaries read it"
+approved_by = "owner, 2026-11-28"
+expires = "2999-12-31"
+
+[[exception]]
+rule = "TEST.tier-selectors"
+check = "test.deferral"
+path = "tools/gate/testdata/canary/test-deferral/stale/engine/large_input_test.go::TestTotalOfLargeInputStaysExact"
+reason = "canary fixture for deferral approvals; the main gate excludes tools/gate/testdata, so only the test.deferral canaries read it"
+approved_by = "owner, 2026-11-28"
+expires = "2999-12-31"
 
 [structure]
 import_package = "scout"

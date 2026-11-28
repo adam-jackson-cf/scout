@@ -114,6 +114,9 @@ func inheritedEnv(skip map[string]bool) []string {
 }
 
 func (s *session) tiersFor(r *check.Run) ([]string, error) {
+	if r.Mode == check.Deferred {
+		return []string{TierT2Deferred}, nil
+	}
 	if r.Mode == check.CI || r.Explicit {
 		return []string{TierT1, TierT1Deferred, TierT2}, nil
 	}
@@ -154,6 +157,8 @@ func (s *session) args(tier string, want map[string]bool) ([]string, string) {
 		guard = s.guard.summary
 	case TierT2:
 		args = append(args, "-tags", t.Boundary)
+	case TierT2Deferred:
+		args = append(args, "-tags", t.Boundary+","+t.Deferred)
 	}
 	pkgs, names := map[string]bool{}, map[string]bool{}
 	for key := range want {

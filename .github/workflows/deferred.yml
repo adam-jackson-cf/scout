@@ -1,0 +1,64 @@
+name: Deferred tests
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    name: find deferred T2 tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      found: ${{ steps.find.outputs.found }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Look for boundary && deferred test files
+        id: find
+        shell: bash
+        run: |
+          set -euo pipefail
+          found=false
+          if git grep -qE '^//go:build (boundary && deferred|deferred && boundary)$' -- '*_test.go' ':!evaluation/**' ':!third_party/**' ':!tools/gate/testdata/**'; then
+            found=true
+          fi
+          printf 'found=%s\n' "$found" >> "$GITHUB_OUTPUT"
+
+  deferred:
+    name: deferred
+    needs: find
+    if: needs.find.outputs.found == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Read pinned Go version
+        shell: bash
+        run: |
+          source toolchain/versions.env
+          printf 'GO_VERSION=%s\n' "$GO_VERSION" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Provision and require scanner sandbox
+        run: bash scripts/ci-sandbox.sh --strict
+      - name: Bootstrap pinned tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SCOUT_TOOLS_DIR="$RUNNER_TEMP/scout-tools"
+          scripts/bootstrap-tools.sh
+          printf 'SCOUT_TOOLS_DIR=%s\n' "$SCOUT_TOOLS_DIR" >> "$GITHUB_ENV"
+      - name: Run the deferred T2 tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$SCOUT_TOOLS_DIR/activate"
+          go run ./tools/gate deferred
