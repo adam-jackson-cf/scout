@@ -76,10 +76,10 @@ func (s *session) caseFinding(r *check.Run, tier string, rep Report, c Case) *ch
 		}
 		return &check.Finding{File: file, Rule: "TEST.failure-propagation", Problem: fmt.Sprintf("%s failed in %s: %s", c.Name, tier, oneLine(c)), Fix: "fix the code or the test until it passes"}
 	case "skip":
-		if r.Proofs.Excepted("TEST.no-evasion", s.list.byKey[pkgKey(c.Class, top)].File, "test.run") {
+		if r.Proofs.ExceptedTest("TEST.no-evasion", s.list.byKey[pkgKey(c.Class, top)].File+"::"+top, "test.run") {
 			return nil
 		}
-		return &check.Finding{File: file, Rule: "TEST.no-evasion", Problem: fmt.Sprintf("%s skipped in %s: %s", c.Name, tier, c.Reason()), Fix: "provide the prerequisite and make its absence a failure, or record an owner-approved [[exception]] for this path"}
+		return &check.Finding{File: file, Rule: "TEST.no-evasion", Problem: fmt.Sprintf("%s skipped in %s: %s", c.Name, tier, c.Reason()), Fix: "provide the prerequisite and make its absence a failure, or record an owner-approved [[exception]] for this test ID or path"}
 	}
 	return nil
 }
