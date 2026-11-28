@@ -41,43 +41,64 @@ func (p *pathList) Set(v string) error { *p = append(*p, v); return nil }
 
 func main() { os.Exit(run(os.Args[1:])) }
 
+type options struct {
+	mode, base, only, tier string
+	paths                  pathList
+}
+
+func parseArgs(args []string) (options, bool) {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|later|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
+		return options{}, false
+	}
+	o := options{mode: args[0]}
+	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
+	fs.StringVar(&o.base, "base", "", "base ref for ci diffs")
+	fs.StringVar(&o.only, "only", "", "comma-separated check names")
+	fs.StringVar(&o.tier, "tier", "", "later mode: the tier to run, t2-deferred or t3-<tag>")
+	fs.Var(&o.paths, "path", "explicit path to judge (repeatable)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return o, false
+	}
+	if o.mode == "list" {
+		return o, true
+	}
+	if o.mode != string(check.Commit) && o.mode != string(check.CI) && o.mode != string(check.Later) {
+		fmt.Fprintf(os.Stderr, "gate: unknown mode %q\n", o.mode)
+		return o, false
+	}
+	if (o.mode == string(check.Later)) != (o.tier != "") {
+		fmt.Fprintln(os.Stderr, "gate: --tier is required by later mode and used only there")
+		return o, false
+	}
+	return o, true
+}
+
 func run(args []string) int {
 	index, err := check.IsolateGitEnv()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gate:", err)
 		return 2
 	}
-	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|deferred|list [--base REF] [--only NAME,...] [--path P ...]")
-		return 2
-	}
-	mode := args[0]
-	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
-	base := fs.String("base", "", "base ref for ci diffs")
-	only := fs.String("only", "", "comma-separated check names")
-	var paths pathList
-	fs.Var(&paths, "path", "explicit path to judge (repeatable)")
-	if err := fs.Parse(args[1:]); err != nil {
+	o, ok := parseArgs(args)
+	if !ok {
 		return 2
 	}
 	checks := registry()
-	if mode == "list" {
+	if o.mode == "list" {
 		for _, c := range checks {
 			fmt.Printf("%s\t%s\n", c.Name, strings.Join(c.Rules, ","))
 		}
 		return 0
 	}
-	if mode != string(check.Commit) && mode != string(check.CI) && mode != string(check.Deferred) {
-		fmt.Fprintf(os.Stderr, "gate: unknown mode %q\n", mode)
-		return 2
-	}
-	r, err := newRun(check.Mode(mode), *base, paths, index)
+	r, err := newRun(check.Mode(o.mode), o.base, o.paths, index)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gate:", err)
 		return 2
 	}
+	r.Tier = o.tier
 	defer removeTemp(r.TempDir)
-	return execute(r, selectChecks(checks, r.Mode, *only))
+	return execute(r, selectChecks(checks, r.Mode, o.only))
 }
 
 func newRun(mode check.Mode, base string, paths []string, index string) (*check.Run, error) {

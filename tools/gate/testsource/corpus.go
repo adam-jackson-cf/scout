@@ -46,9 +46,10 @@ type settings struct {
 }
 
 type Tiers struct {
-	Boundary       string `toml:"boundary_tag"`
-	Deferred       string `toml:"deferred_tag"`
-	PackageTimeout string `toml:"package_timeout"`
+	Boundary       string   `toml:"boundary_tag"`
+	Deferred       string   `toml:"deferred_tag"`
+	Later          []string `toml:"later_tags"`
+	PackageTimeout string   `toml:"package_timeout"`
 }
 
 type corpus struct {
@@ -74,6 +75,11 @@ func LoadTiers(r *check.Run) (Tiers, error) {
 	t := l.Tiers
 	if t.Boundary == "" || t.Deferred == "" || t.PackageTimeout == "" {
 		return t, errors.New("proofs.toml [layout.test_tiers] must set boundary_tag, deferred_tag and package_timeout")
+	}
+	for _, tag := range t.Later {
+		if tag == "" || strings.ContainsAny(tag, " &|!,()") || tag == t.Boundary || tag == t.Deferred {
+			return t, fmt.Errorf("proofs.toml [layout.test_tiers] later_tags: %q must be one build tag distinct from boundary_tag and deferred_tag", tag)
+		}
 	}
 	return t, nil
 }

@@ -114,8 +114,11 @@ func inheritedEnv(skip map[string]bool) []string {
 }
 
 func (s *session) tiersFor(r *check.Run) ([]string, error) {
-	if r.Mode == check.Deferred {
-		return []string{TierT2Deferred}, nil
+	if r.Mode == check.Later {
+		if r.Tier != TierT2Deferred && !s.list.isLater(r.Tier) {
+			return nil, fmt.Errorf("--tier %q is not %s or t3-<tag> for a later_tags entry in proofs.toml [layout.test_tiers]", r.Tier, TierT2Deferred)
+		}
+		return []string{r.Tier}, nil
 	}
 	if r.Mode == check.CI || r.Explicit {
 		return []string{TierT1, TierT1Deferred, TierT2}, nil
@@ -159,6 +162,8 @@ func (s *session) args(tier string, want map[string]bool) ([]string, string) {
 		args = append(args, "-tags", t.Boundary)
 	case TierT2Deferred:
 		args = append(args, "-tags", t.Boundary+","+t.Deferred)
+	default:
+		args = append(args, "-tags", strings.TrimPrefix(tier, laterPrefix))
 	}
 	pkgs, names := map[string]bool{}, map[string]bool{}
 	for key := range want {

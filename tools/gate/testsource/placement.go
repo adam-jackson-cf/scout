@@ -9,12 +9,30 @@ import (
 	"scout/tools/gate/check"
 )
 
-var tierFix = "use no build constraint (T1), //go:build boundary (T2), //go:build deferred or //go:build boundary && deferred"
+func TierFix(t Tiers) string {
+	fix := fmt.Sprintf("use no build constraint (T1), //go:build %s (T2), //go:build %s or //go:build %s && %s", t.Boundary, t.Deferred, t.Boundary, t.Deferred)
+	for _, tag := range t.Later {
+		fix += ", //go:build " + tag
+	}
+	if len(t.Later) > 0 {
+		fix += " (T3)"
+	}
+	return fix
+}
 
 func ValidTier(expr string, t Tiers) bool {
 	switch expr {
 	case "", t.Boundary, t.Deferred, t.Boundary + " && " + t.Deferred, t.Deferred + " && " + t.Boundary:
 		return true
+	}
+	return LaterTag(expr, t)
+}
+
+func LaterTag(expr string, t Tiers) bool {
+	for _, tag := range t.Later {
+		if expr == tag {
+			return true
+		}
 	}
 	return false
 }
@@ -83,7 +101,7 @@ func placementFindings(c *corpus, p string, owners pkgDirs) []check.Finding {
 func testFilePlacement(c *corpus, f *goFile, owners pkgDirs) []check.Finding {
 	var out []check.Finding
 	if !ValidTier(f.Constraint, c.set.Tiers) {
-		out = append(out, check.Finding{File: c.display(f.Path), Rule: "TEST.placement", Problem: fmt.Sprintf("test file constraint %q selects no single test tier", f.Constraint), Fix: tierFix})
+		out = append(out, check.Finding{File: c.display(f.Path), Rule: "TEST.placement", Problem: fmt.Sprintf("test file constraint %q selects no single test tier", f.Constraint), Fix: TierFix(c.set.Tiers)})
 	}
 	if !owners.code[f.Dir] {
 		out = append(out, check.Finding{File: c.display(f.Path), Rule: "TEST.placement", Problem: "test file sits in a directory with no package code to own it", Fix: "move it to " + destination(owners, strings.TrimSuffix(f.AST.Name.Name, "_test"))})

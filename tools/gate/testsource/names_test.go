@@ -45,8 +45,8 @@ func TestC(t *testing.T) { v := []int{2}; if got := Sum(v); got != 2 { t.Fatalf(
 }
 
 func TestValidTierAcceptsOnlyTheDeclaredTierExpressions(t *testing.T) {
-	tiers := Tiers{Boundary: "boundary", Deferred: "deferred"}
-	for expr, want := range map[string]bool{"": true, "boundary": true, "deferred": true, "boundary && deferred": true, "integration": false, "!boundary": false, "linux": false} {
+	tiers := Tiers{Boundary: "boundary", Deferred: "deferred", Later: []string{"live", "load"}}
+	for expr, want := range map[string]bool{"": true, "boundary": true, "deferred": true, "boundary && deferred": true, "live": true, "load": true, "live && deferred": false, "integration": false, "!boundary": false, "linux": false} {
 		if got := ValidTier(expr, tiers); got != want {
 			t.Errorf("ValidTier(%q) = %v, want %v", expr, got, want)
 		}

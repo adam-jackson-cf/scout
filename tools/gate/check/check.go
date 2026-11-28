@@ -17,9 +17,9 @@ import (
 type Mode string
 
 const (
-	Commit   Mode = "commit"
-	CI       Mode = "ci"
-	Deferred Mode = "deferred"
+	Commit Mode = "commit"
+	CI     Mode = "ci"
+	Later  Mode = "later"
 )
 
 type Finding struct {
@@ -51,6 +51,7 @@ type Run struct {
 	Paths     []string
 	Explicit  bool
 	IndexFile string
+	Tier      string
 	Proofs    *proof.File
 	TempDir   string
 }
@@ -64,7 +65,7 @@ type Check struct {
 
 func (c Check) Runs(m Mode) bool {
 	if len(c.Modes) == 0 {
-		return m != Deferred
+		return m != Later
 	}
 	for _, x := range c.Modes {
 		if x == m {

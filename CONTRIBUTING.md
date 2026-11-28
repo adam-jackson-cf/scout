@@ -25,14 +25,16 @@ git config core.hooksPath .githooks
 
 Run the gate by hand with the toolchain activated. `commit` judges staged changes;
 `ci` judges the branch against a base, as the required `gate` CI job does on every
-push and pull request; `deferred` runs the deferred T2 tests (`//go:build boundary && deferred`),
-as the nightly `Deferred tests` workflow does; `--only` and `--path` narrow a run to named
-checks and paths:
+push and pull request; `later --tier` runs one tier the hook and CI leave out, as the nightly
+`Later tests` workflow does for every such tier that has tests: `t2-deferred`
+(`//go:build boundary && deferred`) or a T3 tier `t3-<tag>` for each `later_tags` entry in
+`proofs.toml` (`//go:build live`, `exploratory`, `mutation` or `load`); `--only` and
+`--path` narrow a run to named checks and paths:
 
 ```sh
 go run ./tools/gate commit
 go run ./tools/gate ci --base origin/main
-go run ./tools/gate deferred
+go run ./tools/gate later --tier t2-deferred
 go run ./tools/gate list
 ```
 

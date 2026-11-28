@@ -288,8 +288,8 @@ status = "gate"
 
 [[claim.enforced_by]]
 point = "later"
-file = ".github/workflows/deferred.yml"
-ref = "go run ./tools/gate deferred"
+file = ".github/workflows/later.yml"
+ref = "go run ./tools/gate later --tier"
 
 [[claim.canary]]
 command = ["go", "run", "./tools/gate", "ci", "--only", "test.placement", "--path", "{fixture}"]
@@ -404,10 +404,26 @@ rule = "TEST.tier-selectors"
 timeout_seconds = 120
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate", "deferred", "--only", "test.run", "--path", "{fixture}"]
+command = ["go", "run", "./tools/gate", "later", "--tier", "t2-deferred", "--only", "test.run", "--path", "{fixture}"]
 passing = "tools/gate/testdata/canary/test-deferral/compliant"
 violating = "tools/gate/testdata/canary/test-deferral/failing"
 expect = "TEST.failure-propagation: TestTotalOfLargeInputStaysExact failed in t2-deferred"
+rule = "TEST.failure-propagation"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "later", "--tier", "t3-live", "--only", "test.run", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-later/compliant"
+violating = "tools/gate/testdata/canary/test-later/failing"
+expect = "TEST.failure-propagation: TestTotalMatchesTheLiveService failed in t3-live"
+rule = "TEST.failure-propagation"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.run", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-later/failing"
+violating = "tools/gate/testdata/canary/test-run/failing"
+expect = "TEST.failure-propagation: TestTotalAddsEveryValue failed in t1"
 rule = "TEST.failure-propagation"
 timeout_seconds = 120
 
@@ -1242,6 +1258,7 @@ frontmatter_allowed = ["name", "description", "hide", "disable-model-invocation"
 [layout.test_tiers]
 boundary_tag = "boundary"
 deferred_tag = "deferred"
+later_tags = ["live", "exploratory", "mutation", "load"]
 package_timeout = "300s"
 
 [surface]
