@@ -21,6 +21,7 @@ type session struct {
 	col      *testsource.Collection
 	list     *listing
 	reports  map[string]string
+	covers   map[string]string
 	guard    sandbox
 	realHome string
 	started  time.Time
@@ -38,7 +39,7 @@ func sessionFor(r *check.Run) *session {
 	defer mu.Unlock()
 	s := sessions[r]
 	if s == nil {
-		s = &session{reports: map[string]string{}}
+		s = &session{reports: map[string]string{}, covers: map[string]string{}}
 		sessions[r] = s
 	}
 	return s
@@ -114,11 +115,12 @@ func inheritedEnv(skip map[string]bool) []string {
 }
 
 func (s *session) tiersFor(r *check.Run) ([]string, error) {
-	if r.Mode == check.Later {
-		if r.Tier != TierT2Deferred && !s.list.isLater(r.Tier) {
-			return nil, fmt.Errorf("--tier %q is not %s or t3-<tag> for a later_tags entry in proofs.toml [layout.test_tiers]", r.Tier, TierT2Deferred)
+	if r.Mode == check.RunTier {
+		switch {
+		case r.Tier == TierT1, r.Tier == TierT1Deferred, r.Tier == TierT2, r.Tier == TierT2Deferred, s.list.isLater(r.Tier):
+			return []string{r.Tier}, nil
 		}
-		return []string{r.Tier}, nil
+		return nil, fmt.Errorf("--tier %q is not %s, %s, %s, %s or t3-<tag> for a later_tags entry in proofs.toml [layout.test_tiers]", r.Tier, TierT1, TierT1Deferred, TierT2, TierT2Deferred)
 	}
 	if r.Mode == check.CI || r.Explicit {
 		return []string{TierT1, TierT1Deferred, TierT2}, nil
@@ -140,6 +142,9 @@ func (s *session) run(r *check.Run, tier string) (string, error) {
 		return path, WriteReport(path, Report{Tier: tier, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 	args, guard := s.args(tier, want)
+	if cover := s.coverProfile(r, tier); cover != "" {
+		args = append(args[:1], append([]string{"-coverprofile=" + cover}, args[1:]...)...)
+	}
 	res, err := goCommand(s.col.Root, s.list.env, 4*s.timeout+10*time.Minute, args...)
 	if err != nil {
 		return "", err
@@ -190,7 +195,7 @@ func sortedKeys(m map[string]bool, quote func(string) string) []string {
 
 func (s *session) selection(r *check.Run, tier string) (map[string]bool, error) {
 	all := s.list.byTier[tier]
-	if tier != TierT2 || r.Mode == check.CI || r.Explicit {
+	if tier != TierT2 || r.Mode == check.CI || r.Mode == check.RunTier || r.Explicit {
 		return all, nil
 	}
 	affected, err := s.affected(r)

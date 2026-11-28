@@ -48,14 +48,14 @@ type options struct {
 
 func parseArgs(args []string) (options, bool) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|later|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
+		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|run|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
 		return options{}, false
 	}
 	o := options{mode: args[0]}
 	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
 	fs.StringVar(&o.base, "base", "", "base ref for ci diffs")
 	fs.StringVar(&o.only, "only", "", "comma-separated check names")
-	fs.StringVar(&o.tier, "tier", "", "later mode: the tier to run, t2-deferred or t3-<tag>")
+	fs.StringVar(&o.tier, "tier", "", "run mode: the tier to run, t1, t1-deferred, t2, t2-deferred or t3-<tag>")
 	fs.Var(&o.paths, "path", "explicit path to judge (repeatable)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return o, false
@@ -63,12 +63,12 @@ func parseArgs(args []string) (options, bool) {
 	if o.mode == "list" {
 		return o, true
 	}
-	if o.mode != string(check.Commit) && o.mode != string(check.CI) && o.mode != string(check.Later) {
+	if o.mode != string(check.Commit) && o.mode != string(check.CI) && o.mode != string(check.RunTier) {
 		fmt.Fprintf(os.Stderr, "gate: unknown mode %q\n", o.mode)
 		return o, false
 	}
-	if (o.mode == string(check.Later)) != (o.tier != "") {
-		fmt.Fprintln(os.Stderr, "gate: --tier is required by later mode and used only there")
+	if (o.mode == string(check.RunTier)) != (o.tier != "") {
+		fmt.Fprintln(os.Stderr, "gate: --tier is required by run mode and used only there")
 		return o, false
 	}
 	return o, true

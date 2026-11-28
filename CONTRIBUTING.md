@@ -25,18 +25,30 @@ git config core.hooksPath .githooks
 
 Run the gate by hand with the toolchain activated. `commit` judges staged changes;
 `ci` judges the branch against a base, as the required `gate` CI job does on every
-push and pull request; `later --tier` runs one tier the hook and CI leave out, as the nightly
-`Later tests` workflow does for every such tier that has tests: `t2-deferred`
-(`//go:build boundary && deferred`) or a T3 tier `t3-<tag>` for each `later_tags` entry in
-`proofs.toml` (`//go:build live`, `exploratory`, `mutation` or `load`); `--only` and
-`--path` narrow a run to named checks and paths:
+push and pull request. Both run the T1 and T2 tests and check the coverage floors in
+`.testcoverage.yml` against them. `--only` and `--path` narrow a run to named checks
+and paths:
 
 ```sh
 go run ./tools/gate commit
 go run ./tools/gate ci --base origin/main
-go run ./tools/gate later --tier t2-deferred
 go run ./tools/gate list
 ```
+
+`run --tier` runs exactly one test tier, with the same selection, T1 sandbox and
+temporary HOME as the hook. Use it instead of `go test ./...`, which also runs the frozen
+`evaluation/` study tests and runs no T2 test:
+
+```sh
+go run ./tools/gate run --tier t1           # untagged tests
+go run ./tools/gate run --tier t2           # //go:build boundary
+go run ./tools/gate run --tier t1-deferred  # //go:build deferred
+go run ./tools/gate run --tier t2-deferred  # //go:build boundary && deferred
+go run ./tools/gate run --tier t3-live      # one per later_tags entry in proofs.toml
+```
+
+The hook and CI leave out `t2-deferred` and the T3 tiers (`live`, `exploratory`, `mutation`,
+`load`); the nightly `Later tests` workflow runs each of them that has tests.
 
 The required `proofs` CI job checks that every claim in `proofs.toml` is enforced
 and that its canaries pass and fail as declared:
