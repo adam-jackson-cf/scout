@@ -22,6 +22,7 @@ type session struct {
 	list     *listing
 	reports  map[string]string
 	covers   map[string]string
+	untested []string
 	guard    sandbox
 	realHome string
 	started  time.Time
@@ -142,7 +143,14 @@ func (s *session) run(r *check.Run, tier string) (string, error) {
 		return path, WriteReport(path, Report{Tier: tier, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 	runs, guard := s.invocations(tier, want)
-	res, err := s.execute(runs, s.coverProfile(r, tier))
+	cover := s.coverProfile(r, tier)
+	if cover != "" && tier == TierT1 {
+		if s.untested, err = s.untestedPackages(); err != nil {
+			return "", err
+		}
+		runs[0] = append(runs[0], s.untested...)
+	}
+	res, err := s.execute(runs, cover)
 	if err != nil {
 		return "", err
 	}
