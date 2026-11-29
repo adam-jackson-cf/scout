@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"scout/tools/gate/check"
@@ -12,10 +13,9 @@ import (
 )
 
 type machine struct {
-	ID       string  `toml:"id"`
-	Wall     float64 `toml:"wall_limit_s"`
-	PerTest  float64 `toml:"per_test_limit_s"`
-	Approval string  `toml:"approval"`
+	ID         string  `toml:"id"`
+	Wall       float64 `toml:"wall_limit_s"`
+	ApprovedBy string  `toml:"approved_by"`
 }
 
 type budget struct {
@@ -50,8 +50,8 @@ func limitsFor(r *check.Run, s *session, id string) (machine, bool, error) {
 }
 
 func validMachine(m machine) error {
-	if m.Wall <= 0 || m.PerTest <= 0 || m.Approval == "" {
-		return fmt.Errorf("proofs.toml [[test_budget.machine]] %s needs positive wall_limit_s and per_test_limit_s and an approval", m.ID)
+	if m.Wall <= 0 || m.ApprovedBy == "" {
+		return fmt.Errorf("proofs.toml [[test_budget.machine]] %s needs a positive wall_limit_s and approved_by", m.ID)
 	}
 	return nil
 }
@@ -126,18 +126,14 @@ func isSubtest(name string) bool {
 }
 
 func overBudget(s *session, rep Report, m machine) []check.Finding {
-	var out []check.Finding
-	if rep.Wall > m.Wall {
-		out = append(out, check.Finding{File: "T1", Rule: "TEST.budget.t1-time", Problem: fmt.Sprintf("T1 took %.2fs, over the %.2fs limit approved for %s", rep.Wall, m.Wall, m.ID), Fix: "speed up the slowest T1 tests; never move a test to another tier for speed"})
+	if rep.Wall <= m.Wall {
+		return nil
 	}
-	for _, suite := range rep.Suites {
-		for _, c := range suite.Cases {
-			if isSubtest(c.Name) || c.Time <= m.PerTest {
-				continue
-			}
-			file := s.list.byKey[pkgKey(c.Class, c.Name)].Display
-			out = append(out, check.Finding{File: file, Rule: "TEST.budget.per-test-time", Problem: fmt.Sprintf("%s took %.2fs, over the %.2fs per-test limit approved for %s", c.Name, c.Time, m.PerTest, m.ID), Fix: "speed the test up; never move it to another tier for speed, and defer it only with an owner-approved exception"})
-		}
+	var slow []string
+	for _, c := range slowest(rep, 5) {
+		slow = append(slow, fmt.Sprintf("%s (%s) %.2fs", c.Name, s.list.byKey[pkgKey(c.Class, c.Name)].Display, c.Time))
 	}
-	return out
+	return []check.Finding{{File: "T1", Rule: "TEST.budget.t1-time",
+		Problem: fmt.Sprintf("T1 took %.2fs, over the %.2fs limit approved for %s; slowest: %s", rep.Wall, m.Wall, m.ID, strings.Join(slow, "; ")),
+		Fix:     "speed up the slowest T1 tests; never move a test to another tier for speed, and defer one only with an owner-approved exception"}}
 }

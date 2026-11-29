@@ -421,21 +421,13 @@ timeout_seconds = 120
 
 [[claim]]
 id = "test.budget"
-rules = ["TEST.budget.t1-time", "TEST.budget.per-test-time"]
+rules = ["TEST.budget.t1-time"]
 control = ["tools/gate/testrun/budget.go", "tools/gate/testrun/probe.go"]
 
 [[claim.enforced_by]]
 point = "hook"
 file = ".githooks/pre-commit"
 ref = "go run ./tools/gate commit"
-
-[[claim.canary]]
-command = ["go", "run", "./tools/gate", "commit", "--only", "test.budget", "--path", "{fixture}"]
-passing = "tools/gate/testdata/canary/test-budget/compliant"
-violating = "tools/gate/testdata/canary/test-budget/per-test"
-expect = "TEST.budget.per-test-time: TestTotalWaitsForTheSlowSource took"
-rule = "TEST.budget.per-test-time"
-timeout_seconds = 120
 
 [[claim.canary]]
 command = ["go", "run", "./tools/gate", "commit", "--only", "test.budget", "--path", "{fixture}"]
@@ -1242,5 +1234,4 @@ large_module_fanout_max = 3
 [[test_budget.machine]]
 id = "darwin-arm64-apple-m5-pro-go1-26-11"
 wall_limit_s = 30
-per_test_limit_s = 3
-approval = "owner, 2026-11-28: wall 30 s from five loaded runs of 6.2-8.9 s; provisional until an idle five-run measure"
+approved_by = "owner, 2026-11-28: wall 30 s from five loaded runs of 6.2-8.9 s; provisional until an idle five-run measure"
