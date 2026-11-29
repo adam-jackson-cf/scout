@@ -12,7 +12,7 @@ import (
 func Checks() []check.Check {
 	return []check.Check{
 		{Name: "test.tiers", Rules: []string{"TEST.tier-selectors", "TEST.failure-propagation"}, Run: runTiers},
-		{Name: "test.run", Rules: []string{"TEST.failure-propagation", "TEST.no-evasion", "TEST.t1-isolation", "TEST.user-data-guard"}, Run: runTests},
+		{Name: "test.run", Rules: []string{"TEST.failure-propagation", "TEST.no-evasion", "TEST.t1-isolation", "TEST.user-data-guard"}, Modes: []check.Mode{check.Commit, check.CI, check.Later}, Run: runTests},
 		{Name: "test.budget", Rules: []string{"TEST.budget.t1-time", "TEST.budget.per-test-time"}, Modes: []check.Mode{check.Commit}, Run: runBudget},
 	}
 }
@@ -25,9 +25,10 @@ func runTiers(r *check.Run) ([]check.Finding, error) {
 	out := append([]check.Finding(nil), s.list.failures...)
 	for _, f := range s.col.Files {
 		if !testsource.ValidTier(f.Constraint, s.col.Tiers) {
-			out = append(out, check.Finding{File: f.Display, Rule: "TEST.tier-selectors", Problem: fmt.Sprintf("build constraint %q selects no test tier", f.Constraint), Fix: "use no constraint (T1), //go:build boundary (T2), //go:build deferred or //go:build boundary && deferred"})
+			out = append(out, check.Finding{File: f.Display, Rule: "TEST.tier-selectors", Problem: fmt.Sprintf("build constraint %q selects no test tier", f.Constraint), Fix: testsource.TierFix(s.col.Tiers)})
 		}
 	}
+	out = append(out, deferralFindings(r, s.col)...)
 	if len(s.list.failures) > 0 {
 		return out, nil
 	}

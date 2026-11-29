@@ -36,6 +36,39 @@ approved_by = "conformance fixture"
 expires = "2999-12-31"
 `
 
+const approvedSkipTest = `
+[[exception]]
+rule = "TEST.no-evasion"
+path = "engine/engine_test.go::TestTotalMatchesTheVendorReference"
+reason = "conformance case approved-static-skip, approved for one test"
+approved_by = "conformance fixture"
+expires = "2999-12-31"
+`
+
+const approvedSkipOtherTest = `
+[[exception]]
+rule = "TEST.no-evasion"
+path = "engine/engine_test.go::TestSomeOtherTest"
+reason = "approves a different test than the one that skips"
+approved_by = "conformance fixture"
+expires = "2999-12-31"
+`
+
+func TestStaticSkipFollowsAnExceptionThatNamesTheTest(t *testing.T) {
+	for _, tc := range []struct {
+		extra   string
+		finding bool
+	}{{approvedSkipTest, false}, {approvedSkipOtherTest, true}} {
+		findings, err := runEvasion(conformanceRun(t, "approved-static-skip", tc.extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(findings) > 0; got != tc.finding {
+			t.Fatalf("finding = %v, want %v: %v", got, tc.finding, findings)
+		}
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))

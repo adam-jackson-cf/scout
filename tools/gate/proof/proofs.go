@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -69,15 +70,50 @@ func (f *File) Section(name string, v any) (bool, error) {
 }
 
 func (f *File) Excepted(rule, file, check string) bool {
-	for _, e := range f.Exceptions {
-		if e.Rule != rule || (e.Check != "" && e.Check != check) || e.expired(f.today) {
-			continue
-		}
-		if ok, _ := path.Match(e.Path, file); ok || matchPrefix(e.Path, file) {
+	for _, e := range f.Active(rule, check) {
+		if !e.IsTestID() && matchFile(e.Path, file) {
 			return true
 		}
 	}
 	return false
+}
+
+func (f *File) ExceptedTest(rule, id, check string) bool {
+	for _, e := range f.Active(rule, check) {
+		if e.CoversTest(id) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *File) Active(rule, check string) []Exception {
+	var out []Exception
+	for _, e := range f.Exceptions {
+		if e.Rule == rule && (e.Check == "" || e.Check == check) && !e.expired(f.today) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (e Exception) IsTestID() bool { return strings.Contains(e.Path, "::") }
+
+func (e Exception) CoversTest(id string) bool {
+	file, name, ok := strings.Cut(id, "::")
+	if !ok {
+		return false
+	}
+	pf, pn, isTest := strings.Cut(e.Path, "::")
+	if !isTest {
+		return matchFile(e.Path, file)
+	}
+	return pn == name && matchFile(pf, file)
+}
+
+func matchFile(pattern, file string) bool {
+	ok, _ := path.Match(pattern, file)
+	return ok || matchPrefix(pattern, file)
 }
 
 func (e Exception) expired(today string) bool {
