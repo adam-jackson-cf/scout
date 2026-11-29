@@ -31,8 +31,11 @@ func TestParsePatchCollectsAddedLinesPerFile(t *testing.T) {
 		"diff --git a/sp ace.md b/sp ace.md\n--- a/sp ace.md\n+++ \"b/sp ace.md\"\n@@ -1,2 +1,0 @@\n-x\n-y\n"
 	got := ParsePatch(patch)
 	want := map[string]map[int]bool{"x.go": {4: true, 5: true, 12: true}, "sp ace.md": {}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
+	if !reflect.DeepEqual(got.Added, want) {
+		t.Fatalf("got %v, want %v", got.Added, want)
+	}
+	if removed := map[string][]string{"x.go": {"c"}, "sp ace.md": {"x", "y"}}; !reflect.DeepEqual(got.Removed, removed) {
+		t.Fatalf("removed %v, want %v", got.Removed, removed)
 	}
 }
 
@@ -41,8 +44,18 @@ func TestParsePatchTreatsMovedLinesAsUnchanged(t *testing.T) {
 		"diff --git a/new_test.go b/new_test.go\n--- /dev/null\n+++ b/new_test.go\n@@ -0,0 +1,3 @@\n+// keeps the order stable\n+func helper() {}\n+// a new note\n"
 	got := ParsePatch(patch)
 	want := map[string]map[int]bool{"old_test.go": {}, "new_test.go": {3: true}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
+	if !reflect.DeepEqual(got.Added, want) {
+		t.Fatalf("got %v, want %v", got.Added, want)
+	}
+}
+
+func TestRemovedEndsWithMatchesATrailingCommentOfARemovedLine(t *testing.T) {
+	f := File{Removed: []string{"\tx := 1 // keeps the order stable  "}}
+	if !f.RemovedEndsWith("// keeps the order stable") {
+		t.Fatal("a comment the diff removed from this file was not found")
+	}
+	if f.RemovedEndsWith("// keeps the order") {
+		t.Fatal("a shorter comment matched a longer removed one")
 	}
 }
 
