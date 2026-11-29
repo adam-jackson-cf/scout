@@ -211,12 +211,12 @@ timeout_seconds = 120
 [[claim]]
 id = "proofs.validator"
 rules = ["GATE.*"]
-control = ["tools/validate_rule_coverage.py", ".github/CODEOWNERS"]
+control = ["tools/validate_rule_coverage.py", "tools/gate/selfcheck", ".github/CODEOWNERS"]
 
 [[claim.enforced_by]]
 point = "ci"
 file = ".github/workflows/gate.yml"
-ref = "validate_rule_coverage.py --root ."
+ref = "go run ./tools/gate proofs"
 status = "proofs"
 
 [[claim.canary]]

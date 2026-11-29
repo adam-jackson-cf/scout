@@ -15,6 +15,7 @@ import (
 	"scout/tools/gate/naming"
 	"scout/tools/gate/proof"
 	"scout/tools/gate/pyquality"
+	"scout/tools/gate/selfcheck"
 	"scout/tools/gate/skill"
 	"scout/tools/gate/structure"
 	"scout/tools/gate/testrun"
@@ -27,7 +28,7 @@ func registry() []check.Check {
 	for _, f := range []func() []check.Check{
 		tooling.Checks, codeintegrity.Checks, pyquality.Checks,
 		structure.Checks, naming.Checks, skill.Checks, featuremap.Checks, basediff.Checks,
-		testsource.Checks, testrun.Checks,
+		testsource.Checks, testrun.Checks, selfcheck.Checks,
 	} {
 		all = append(all, f()...)
 	}
@@ -48,7 +49,7 @@ type options struct {
 
 func parseArgs(args []string) (options, bool) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|run|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
+		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|run|proofs|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
 		return options{}, false
 	}
 	o := options{mode: args[0]}
@@ -63,7 +64,9 @@ func parseArgs(args []string) (options, bool) {
 	if o.mode == "list" {
 		return o, true
 	}
-	if o.mode != string(check.Commit) && o.mode != string(check.CI) && o.mode != string(check.RunTier) {
+	switch check.Mode(o.mode) {
+	case check.Commit, check.CI, check.RunTier, check.Proofs:
+	default:
 		fmt.Fprintf(os.Stderr, "gate: unknown mode %q\n", o.mode)
 		return o, false
 	}
