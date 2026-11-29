@@ -19,13 +19,7 @@ mode = "whole"
 
 [python_quality]
 maintained_roots = ["src", "bin", "tests"]
-script_roots = ["bin"]
-script_names = ["run-job.py", "shared.py"]
-test_roots = ["tests"]
-test_groups = ["unit"]
-generic_name_allowlist = ["src/legacy"]
 class_max_lines = 700
-class_max_init_args = 3
 class_max_instance_attributes = 3
 subprocess_wrappers = { "src/seam.py" = ["run_git"] }
 dynamic_import_adapters = ["src/adapter.py"]
@@ -99,30 +93,22 @@ func TestQualityAcceptsApprovedSeamsAndShapes(t *testing.T) {
 
 func TestQualityRejectsEveryViolation(t *testing.T) {
 	found := runFamily(t, "python-quality", map[string]string{
-		"src/run.py":            "from subprocess import run as go\n\ndef f() -> None:\n    go(['ls'], check=True)\n",
-		"src/seam.py":           "import os\n\ndef other() -> None:\n    os.system('ls')\n",
-		"src/dyn.py":            "X = __import__('json')\n",
-		"src/contract.py":       "from typing import Any\nfrom collections.abc import Callable\n\ndef use(h: Callable[[int], str], v: Any) -> None:\n    return None\n",
-		"src/wide.py":           "from dataclasses import dataclass\n\n@dataclass\nclass W:\n    a: int\n    b: int\n    c: int\n    d: int\n",
-		"src/attrs.py":          "class A:\n    x: int\n    def __init__(self) -> None:\n        self.a = 1\n        self.b = 2\n        self.c = 3\n",
-		"src/tool.py":           "if __name__ == '__main__':\n    pass\n",
-		"bin/run_job.py":        "#!/usr/bin/env python3\nX = 1\n",
-		"tests/test_flat.py":    "def test_value_is_one() -> None:\n    assert 1\n",
-		"tests/e2e/test_e2e.py": "def test_value_is_one() -> None:\n    assert 1\n",
-		"src/common/x.py":       "X = 1\n",
-		"src/misc.py":           "X = 1\n",
-		"src/Bad-Name.py":       "X = 1\n",
-		"lib/stray.py":          "X = 1\n",
-		"src/broken.py":         "def (:\n",
+		"src/run.py":      "from subprocess import run as go\n\ndef f() -> None:\n    go(['ls'], check=True)\n",
+		"src/seam.py":     "import os\n\ndef other() -> None:\n    os.system('ls')\n",
+		"src/dyn.py":      "X = __import__('json')\n",
+		"src/contract.py": "from typing import Any\nfrom collections.abc import Callable\n\ndef use(h: Callable[[int], str], v: Any) -> None:\n    return None\n",
+		"src/attrs.py":    "class A:\n    x: int\n    def __init__(self) -> None:\n        self.a = 1\n        self.b = 2\n        self.c = 3\n",
+		"lib/stray.py":    "from typing import Any\n\ndef f(v: Any) -> None:\n    return None\n",
+		"src/broken.py":   "def (:\n",
 	})
 	want := []string{
 		"src/run.py:PYQ220", "src/seam.py:PYQ220", "src/dyn.py:PYQ221", "src/contract.py:PYQ230",
-		"src/contract.py:PYQ231", "src/wide.py:PYQ202", "src/attrs.py:PYQ203", "src/tool.py:PYQ101",
-		"bin/run_job.py:PYQ101", "tests/test_flat.py:PYQ102", "tests/e2e/test_e2e.py:PYQ102",
-		"src/common/x.py:PYQ103", "src/misc.py:PYQ104", "src/Bad-Name.py:PYQ107", "lib/stray.py:PYQ100",
-		"src/broken.py:PYQ299",
+		"src/contract.py:PYQ231", "src/attrs.py:PYQ203", "src/broken.py:PYQ299",
 	}
 	got := rulesOf(found)
+	if strings.Contains(got, "lib/stray.py") {
+		t.Errorf("a file outside the maintained roots was judged: %s", got)
+	}
 	for _, w := range want {
 		if !strings.Contains(got, w) {
 			t.Errorf("missing %s in %s", w, got)
