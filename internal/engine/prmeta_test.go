@@ -33,6 +33,8 @@ func runHistory(t *testing.T, pr *PRMetadataOptions) (domain.LaneHealth, *state.
 	}
 	gitRun(t, root, "init", "--quiet")
 	gitRun(t, root, "add", ".")
+	t.Setenv("GIT_AUTHOR_DATE", prFixtureMerged.Add(time.Hour).Format(time.RFC3339))
+	t.Setenv("GIT_COMMITTER_DATE", prFixtureMerged.Add(time.Hour).Format(time.RFC3339))
 	gitRun(t, root, "commit", "--quiet", "-m", "init")
 	store := openEngineTestStore(t, root)
 	scan, err := inventory.Scan(ctx, root, inventory.ScanOptions{Scope: domain.Scope{Kind: domain.ScopeRepository, SelectedFamilies: []domain.Family{domain.FamilyQuality}}})
@@ -55,9 +57,11 @@ func runHistory(t *testing.T, pr *PRMetadataOptions) (domain.LaneHealth, *state.
 	return health, store, sigs[0]
 }
 
+var prFixtureMerged = time.Date(2026, time.June, 30, 12, 0, 0, 0, time.UTC)
+
 func writePRFile(t *testing.T, n int) string {
 	t.Helper()
-	now := time.Now().UTC().Add(-time.Hour)
+	now := prFixtureMerged
 	doc := prmeta.Document{Schema: prmeta.Schema, Repository: "o/r"}
 	for i := 1; i <= n; i++ {
 		at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }

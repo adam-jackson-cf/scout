@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 
 	"scout/internal/domain"
 	"scout/internal/state"
@@ -41,11 +42,16 @@ func captureStdout(t *testing.T, fn func() int) (string, int) {
 	code := fn()
 	os.Stdout = original
 	closeOrFail(t, writer)
-	out := <-captured
-	if out.err != nil {
-		t.Fatal(out.err)
+	select {
+	case out := <-captured:
+		if out.err != nil {
+			t.Fatal(out.err)
+		}
+		return string(out.data), code
+	case <-time.After(30 * time.Second):
+		t.Fatal("stdout capture did not finish within 30s")
+		return "", code
 	}
-	return string(out.data), code
 }
 
 func recordScopeSignals(t *testing.T, ctx context.Context, root string) {
