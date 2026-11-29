@@ -3,10 +3,6 @@ schema = 1
 [scope]
 mode = "whole"
 
-[validator]
-status = "proofs"
-file = ".github/workflows/gate.yml"
-ref = "validate_rule_coverage.py --root ."
 
 [hooks]
 check = ["git", "config", "--get", "core.hooksPath"]
@@ -1081,8 +1077,6 @@ adapter_interfaces = [
 [layout]
 exclude = ["evaluation/**", "third_party/**", ".tools/**", "tools/gate/testdata/**", "tools/validate_rule_coverage.py"]
 canary_dir = "tools/gate/testdata/canary"
-golden_files = ["internal/association/testdata/parity-*.json.gz", "internal/association/testdata/replay-*-gold.jsonl", "internal/association/testdata/replay-*-scores.jsonl", "internal/association/testdata/replay-*-units.jsonl", "internal/association/testdata/terra-replay.jsonl", "evaluation/reference-v1.json", "evaluation/scout-requests-v2.json", "evaluation/change-cost-v2/**"]
-change_record = "CHANGELOG.md"
 support_dir = "internal/state/statetest"
 fixtures_dir = "testdata"
 
@@ -1108,6 +1102,10 @@ lever_command = ["go", "run", "./cmd/scout"]
 "internal/association/terra.go" = "holds TerraPromptDigest, the digest of the measured Terra prompt"
 "scripts/clawpatch-safe.patch" = "hashed by scripts/build-clawpatch.sh, internal/clawpatch/review.go and release.yml"
 "toolchain/checksums.sha256" = "pinned download digests"
+
+[golden]
+globs = ["internal/association/testdata/parity-*.json.gz", "internal/association/testdata/replay-*-gold.jsonl", "internal/association/testdata/replay-*-scores.jsonl", "internal/association/testdata/replay-*-units.jsonl", "internal/association/testdata/terra-replay.jsonl", "evaluation/reference-v1.json", "evaluation/scout-requests-v2.json", "evaluation/change-cost-v2/**"]
+change_record = "CHANGELOG.md"
 
 [[dependency_audit.excluded]]
 path = "evaluation/change-cost-v2/requirements.txt"

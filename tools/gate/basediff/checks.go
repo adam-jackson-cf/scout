@@ -17,9 +17,12 @@ const (
 )
 
 type layout struct {
-	GoldenFiles      []string `toml:"golden_files"`
-	ChangeRecord     string   `toml:"change_record"`
 	TestFilePatterns []string `toml:"test_file_patterns"`
+}
+
+type golden struct {
+	Globs        []string `toml:"globs"`
+	ChangeRecord string   `toml:"change_record"`
 }
 
 func Checks() []check.Check {
@@ -42,12 +45,12 @@ func changes(r *check.Run) ([]check.Change, string, error) {
 }
 
 func runGolden(r *check.Run) ([]check.Finding, error) {
-	var l layout
-	if _, err := r.Proofs.Section("layout", &l); err != nil {
+	var l golden
+	if _, err := r.Proofs.Section("golden", &l); err != nil {
 		return nil, err
 	}
-	if len(l.GoldenFiles) == 0 || l.ChangeRecord == "" {
-		return nil, errors.New("proofs.toml [layout] needs golden_files and change_record")
+	if len(l.Globs) == 0 || l.ChangeRecord == "" {
+		return nil, errors.New("proofs.toml [golden] needs globs and change_record")
 	}
 	cs, base, err := changes(r)
 	if err != nil || len(cs) == 0 {
@@ -63,7 +66,7 @@ func runGolden(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Golden(l.GoldenFiles, l.ChangeRecord, cs, added(raw)), nil
+	return Golden(l.Globs, l.ChangeRecord, cs, added(raw)), nil
 }
 
 func added(diff string) []string {
