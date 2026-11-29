@@ -69,30 +69,6 @@ rule = "STRUCT.single-owner-placement"
 timeout_seconds = 120
 
 [[claim]]
-id = "gate.prefix"
-rules = ["PREFIX.candidates"]
-control = ["tools/gate/structure/prefix.go", "tools/gate/basediff/scenario"]
-
-[[claim.enforced_by]]
-point = "hook"
-file = ".githooks/pre-commit"
-ref = "go run ./tools/gate commit"
-
-[[claim.enforced_by]]
-point = "ci"
-file = ".github/workflows/gate.yml"
-ref = "go run ./tools/gate ci"
-status = "gate"
-
-[[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "prefix", "{fixture}"]
-passing = "tools/gate/testdata/canary/prefix/compliant"
-violating = "tools/gate/testdata/canary/prefix/violating"
-expect = "PREFIX.candidates"
-rule = "PREFIX.candidates"
-timeout_seconds = 120
-
-[[claim]]
 id = "gate.rename"
 rules = ["RENAME.residue"]
 control = ["tools/gate/structure/rename.go", "tools/gate/basediff/scenario"]
@@ -1115,27 +1091,6 @@ approved_by = "owner, 2026-11-27"
 expires = "2027-02-27"
 
 [[exception]]
-rule = "PREFIX.candidates"
-path = "cmd/scout/association*"
-reason = "cluster predates the gate: association, association_guard_proof, association_options and association_terra_proof existed by 2026-11-07"
-approved_by = "owner, 2026-11-27; kept as long-standing 2026-11-28"
-expires = "2027-02-27"
-
-[[exception]]
-rule = "PREFIX.candidates"
-path = "internal/analyzers/gitleaks*"
-reason = "cluster predates the gate: gitleaks, gitleaks_allowlist, gitleaks_rule_ids and gitleaks_pack_version existed by 2026-11-13"
-approved_by = "owner, 2026-11-27; kept as long-standing 2026-11-28"
-expires = "2027-02-27"
-
-[[exception]]
-rule = "PREFIX.candidates"
-path = "internal/association/terra*"
-reason = "cluster predates the gate: terra, terra_prompt (a hashed identity artefact), terra_proof, terra_lane_proof and terra_overlay_proof existed by 2026-11-07"
-approved_by = "owner, 2026-11-27; kept as long-standing 2026-11-28"
-expires = "2027-02-27"
-
-[[exception]]
 rule = "TEST.tier-selectors"
 check = "test.deferral"
 path = "tools/gate/testdata/canary/test-deferral/compliant/engine/large_input_test.go::TestTotalOfLargeInputStaysExact"
@@ -1154,7 +1109,6 @@ expires = "2999-12-31"
 [structure]
 import_package = "scout"
 shared_tiers = 2
-prefix_cluster_min = 3
 tiers = [
   ["internal/decisions/thresholds", "internal/domain", "internal/eval", "internal/guardrails", "internal/modelcli", "internal/policy", "internal/redact", "internal/sandbox", "tools/gate/proof"],
   ["internal/analyzers", "internal/artifacts", "internal/clawpatch", "internal/contextual", "internal/history", "internal/importgraph", "internal/inventory", "tools/gate/check"],

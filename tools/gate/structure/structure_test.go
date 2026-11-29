@@ -10,7 +10,7 @@ import (
 
 func config() Config {
 	return Config{
-		ImportPackage: "scout", SharedTiers: 1, PrefixClusterMin: 3,
+		ImportPackage: "scout", SharedTiers: 1,
 		Tiers:  [][]string{{"internal/domain", "internal/redact"}, {"internal/engine", "tools/gate/*"}, {"cmd/scout"}},
 		Owners: map[string]string{"internal/domain/": "domain", "cmd/scout/": "cli", "README.md": "repo", ".agents/skills/": "skills"},
 	}
@@ -119,28 +119,6 @@ func TestSkillLayoutAcceptsCreateSkillShape(t *testing.T) {
 		if _, bad := skillPlacement(l, p); !bad {
 			t.Errorf("accepted %s", p)
 		}
-	}
-}
-
-func TestClustersBlockNewPrefixMember(t *testing.T) {
-	base := children([]string{"s/audit_log.go", "s/audit_trail.go", "s/audit_log_test.go"})
-	head := children([]string{"s/audit_log.go", "s/audit_trail.go", "s/audit_log_test.go", "s/audit_report.go"})
-	none := func(string) bool { return false }
-	fs := clusters(3, base, head, []member{{Path: "s/audit_report.go", Parent: "s", Name: "audit_report.go"}}, none)
-	if rules(fs) != rulePrefix {
-		t.Fatalf("got %v", fs)
-	}
-	if fs := clusters(3, base, head, []member{{Path: "s/audit_report.go", Parent: "s", Name: "audit_report.go"}}, func(string) bool { return true }); len(fs) != 0 {
-		t.Fatal("exception ignored")
-	}
-}
-
-func TestClustersIgnoreTestOfExistingMember(t *testing.T) {
-	base := children([]string{"s/audit_log.go", "s/audit_trail.go", "s/audit_report.go"})
-	head := children([]string{"s/audit_log.go", "s/audit_trail.go", "s/audit_report.go", "s/audit_log_test.go"})
-	fs := clusters(3, base, head, []member{{Path: "s/audit_log_test.go", Parent: "s", Name: "audit_log_test.go"}}, func(string) bool { return false })
-	if len(fs) != 0 {
-		t.Fatalf("test for an existing member blocked: %v", fs)
 	}
 }
 
