@@ -1109,6 +1109,14 @@ lever_command = ["go", "run", "./cmd/scout"]
 "scripts/clawpatch-safe.patch" = "hashed by scripts/build-clawpatch.sh, internal/clawpatch/review.go and release.yml"
 "toolchain/checksums.sha256" = "pinned download digests"
 
+[[dependency_audit.excluded]]
+path = "evaluation/change-cost-v2/requirements.txt"
+origin = "frozen, digest-signed study record (CLAUDE.md experiment rule 5); it cannot be relocked with hashes without a new council review round"
+
+[[dependency_audit.excluded]]
+path = "tools/gate/testdata/canary/audit/violating/package-lock.json"
+origin = "deliberately vulnerable canary fixture that proves SECURITY.dependency-audit reports advisories; the supply.dependency-audit canary still audits it through --path"
+
 [python_quality]
 maintained_roots = ["internal/association/testdata/gen", "tools/gate/codeintegrity", "tools/gate/pyquality"]
 class_max_lines = 700

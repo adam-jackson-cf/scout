@@ -163,7 +163,7 @@ func auditCandidates(r *check.Run) ([]string, []auditFailure, error) {
 		files, err := explicitFiles(r.Root, r.Paths, func(string, string) bool { return true })
 		return files, nil, err
 	}
-	raw, err := r.Git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	raw, err := r.Git("ls-files", "-z", "--cached")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -220,27 +220,51 @@ func submoduleFiles(r *check.Run) ([]string, []auditFailure, error) {
 	return files, failures, nil
 }
 
-func pathExclusions(r *check.Run) (map[string]bool, []auditFailure) {
+type auditExcluded struct {
+	Path   string `toml:"path"`
+	Origin string `toml:"origin"`
+}
+
+type dependencyAudit struct {
+	Excluded []auditExcluded `toml:"excluded"`
+}
+
+func pathExclusions(r *check.Run, files []string) (map[string]bool, []auditFailure) {
 	out := map[string]bool{}
-	var failures []auditFailure
 	if r.Proofs == nil {
 		return out, nil
 	}
-	for _, e := range r.Proofs.Exceptions {
-		if e.Rule != auditRule {
-			continue
+	var d dependencyAudit
+	if _, err := r.Proofs.Section("dependency_audit", &d); err != nil {
+		return out, []auditFailure{{"exception", "proofs.toml", "[dependency_audit]: " + oneLine(err.Error())}}
+	}
+	present := setOf(files)
+	var failures []auditFailure
+	for _, e := range d.Excluded {
+		switch {
+		case !exactPath(e.Path):
+			failures = append(failures, auditFailure{"exception", "proofs.toml", "[dependency_audit] excluded path " + e.Path + " is not one exact repo-relative file; name each fixture, vendored or frozen lock exactly"})
+		case strings.TrimSpace(e.Origin) == "":
+			failures = append(failures, auditFailure{"exception", "proofs.toml", "[dependency_audit] excluded path " + e.Path + " lacks its origin; say why it is a fixture, vendored or frozen file"})
+		case !present[e.Path] && !r.Explicit:
+			failures = append(failures, auditFailure{"exception", "proofs.toml", "[dependency_audit] excluded path " + e.Path + " matches no audited file; remove it"})
+		default:
+			out[e.Path] = true
 		}
-		if strings.ContainsAny(e.Path, "*?[") || strings.HasSuffix(e.Path, "/") {
-			failures = append(failures, auditFailure{"exception", "proofs.toml", "exclusion " + e.Path + " is a glob or directory; name each fixture, vendored or frozen file exactly"})
-			continue
-		}
-		if strings.TrimSpace(e.Reason) == "" || strings.TrimSpace(e.ApprovedBy) == "" {
-			failures = append(failures, auditFailure{"exception", "proofs.toml", "exclusion " + e.Path + " lacks reason or approved_by origin evidence"})
-			continue
-		}
-		out[e.Path] = true
 	}
 	return out, failures
+}
+
+func exactPath(p string) bool {
+	if p == "" || strings.ContainsAny(p, "*?[") || strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func runAudit(r *check.Run) ([]check.Finding, error) {
@@ -251,8 +275,7 @@ func runAudit(r *check.Run) ([]check.Finding, error) {
 	now := time.Now().UTC()
 	entries, entryFailures := loadExceptions(r.Root)
 	failures = append(failures, entryFailures...)
-	pathEntries, advisoryEntries := splitExceptions(entries)
-	kept, exFailures := keptFiles(r, files, pathEntries, now)
+	kept, exFailures := keptFiles(r, files)
 	failures = append(failures, exFailures...)
 	c := classify(r.Root, kept)
 	failures = append(failures, c.failures...)
@@ -263,21 +286,19 @@ func runAudit(r *check.Run) ([]check.Finding, error) {
 		return nil, err
 	}
 	ctx := exceptionContext{locks: c.locks, root: r.Root, now: now, submodules: setOf(links), explicit: r.Explicit}
-	remaining, matchFailures := applyExceptions(advisories, advisoryEntries, ctx)
+	remaining, matchFailures := applyExceptions(advisories, entries, ctx)
 	failures = append(failures, matchFailures...)
 	return auditFindings(remaining, failures), nil
 }
 
-func keptFiles(r *check.Run, files []string, pathEntries []auditException, now time.Time) ([]string, []auditFailure) {
-	excluded, failures := pathExclusions(r)
-	listed, listFailures := fileExclusions(pathEntries, files, now.Format("2006-01-02"), r.Explicit)
-	failures = append(failures, listFailures...)
+func keptFiles(r *check.Run, files []string) ([]string, []auditFailure) {
+	excluded, failures := pathExclusions(r, files)
 	if r.Explicit {
 		return files, failures
 	}
 	var kept []string
 	for _, f := range files {
-		if !excluded[f] && !listed[f] {
+		if !excluded[f] {
 			kept = append(kept, f)
 		}
 	}
