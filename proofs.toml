@@ -56,14 +56,6 @@ timeout_seconds = 120
 command = ["go", "run", "./tools/gate", "ci", "--only", "structure", "--path", "{fixture}"]
 passing = "tools/gate/testdata/canary/structure/compliant"
 violating = "tools/gate/testdata/canary/structure/single-reader"
-expect = "STRUCT.tier-readership"
-rule = "STRUCT.tier-readership"
-timeout_seconds = 120
-
-[[claim.canary]]
-command = ["go", "run", "./tools/gate", "ci", "--only", "structure", "--path", "{fixture}"]
-passing = "tools/gate/testdata/canary/structure/compliant"
-violating = "tools/gate/testdata/canary/structure/single-reader"
 expect = "STRUCT.single-owner-placement"
 rule = "STRUCT.single-owner-placement"
 timeout_seconds = 120

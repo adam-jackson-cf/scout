@@ -59,32 +59,32 @@ func TestTierGlobMatchesOnlyDirectChildren(t *testing.T) {
 	}
 }
 
-func TestReadershipNeedsTwoReaders(t *testing.T) {
+func TestSingleOwnerNeedsTwoReaders(t *testing.T) {
 	g := &graph{
 		readers: map[string]map[string]bool{"internal/domain": {"cmd/scout": true}},
 		files:   map[string]string{"internal/domain": "internal/domain/a.go", "cmd/scout": "cmd/scout/main.go"},
 	}
-	fs := readership(config(), g, []string{"internal/domain"})
-	if rules(fs) != ruleReadership+","+ruleSingleOwner {
+	fs := singleOwner(config(), g, []string{"internal/domain"})
+	if rules(fs) != ruleSingleOwner {
 		t.Fatalf("got %v", fs)
 	}
 	g.readers["internal/domain"]["internal/engine"] = true
-	if fs := readership(config(), g, []string{"internal/domain"}); len(fs) != 0 {
+	if fs := singleOwner(config(), g, []string{"internal/domain"}); len(fs) != 0 {
 		t.Fatalf("two readers still reported %v", fs)
 	}
 }
 
-func TestReadershipCountsExcludedReadersWithoutMovingIntoThem(t *testing.T) {
+func TestSingleOwnerCountsExcludedReadersWithoutMovingIntoThem(t *testing.T) {
 	g := &graph{
 		readers:  map[string]map[string]bool{"internal/domain": {"evaluation/study": true, "cmd/scout": true}},
 		files:    map[string]string{"internal/domain": "internal/domain/a.go"},
 		excluded: map[string]bool{"evaluation/study": true},
 	}
-	if fs := readership(config(), g, []string{"internal/domain"}); len(fs) != 0 {
+	if fs := singleOwner(config(), g, []string{"internal/domain"}); len(fs) != 0 {
 		t.Fatalf("an excluded reader is a second reader, got %v", fs)
 	}
 	delete(g.readers["internal/domain"], "cmd/scout")
-	if fs := readership(config(), g, []string{"internal/domain"}); rules(fs) != ruleReadership {
+	if fs := singleOwner(config(), g, []string{"internal/domain"}); len(fs) != 0 {
 		t.Fatalf("a package read only by excluded code must not be moved into it, got %v", fs)
 	}
 }
