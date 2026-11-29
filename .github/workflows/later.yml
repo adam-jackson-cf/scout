@@ -26,16 +26,22 @@ jobs:
           import json, subprocess, tomllib
           tiers = tomllib.load(open("proofs.toml", "rb"))["layout"]["test_tiers"]
           boundary, deferred = tiers["boundary_tag"], tiers["deferred_tag"]
-          wanted = {f"{boundary} && {deferred}": "t2-deferred", f"{deferred} && {boundary}": "t2-deferred"}
-          wanted.update({tag: f"t3-{tag}" for tag in tiers.get("later_tags", [])})
+          wanted = {frozenset({boundary, deferred}): "t2-deferred"}
+          wanted.update({frozenset({tag}): f"t3-{tag}" for tag in tiers.get("later_tags", [])})
+
+          def terms(expr):
+              names = [n.strip() for n in expr.replace("(", " ").replace(")", " ").split("&&")]
+              return frozenset(names) if all(n and n.replace("_", "").replace(".", "").isalnum() for n in names) else None
+
           skip = [":!evaluation/**", ":!third_party/**", ":!tools/gate/testdata/**"]
           files = subprocess.run(["git", "ls-files", "-z", "--", "*_test.go", *skip], check=True, capture_output=True, text=True).stdout
           found = set()
           for name in filter(None, files.split("\0")):
               with open(name, encoding="utf-8") as source:
                   for line in source:
+                      line = line.strip()
                       if line.startswith("//go:build "):
-                          found.add(wanted.get(line.removeprefix("//go:build ").strip()))
+                          found.add(wanted.get(terms(line.removeprefix("//go:build "))))
                           break
           print("tiers=" + json.dumps(sorted(found - {None})))
           EOF
