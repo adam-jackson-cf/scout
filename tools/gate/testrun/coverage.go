@@ -35,7 +35,7 @@ func runCoverage(r *check.Run) ([]check.Finding, error) {
 	if err := s.prepare(r); err != nil {
 		return nil, err
 	}
-	config := filepath.Join(s.col.Root, coverageConfig)
+	config := s.coverageConfig(r)
 	if _, err := os.Stat(config); err != nil {
 		return []check.Finding{{File: coverageConfig, Rule: coverageRule, Problem: "no coverage floor config", Fix: "restore " + coverageConfig + " with the owner-approved floors"}}, nil
 	}
@@ -57,6 +57,19 @@ func runCoverage(r *check.Run) ([]check.Finding, error) {
 		return nil, err
 	}
 	return floorCheck(s.col.Root, tool, config, merged)
+}
+
+func (s *session) coverageConfig(r *check.Run) string {
+	config := filepath.Join(s.col.Root, coverageConfig)
+	if r.Mode != check.Commit || r.Explicit || s.col.Fixture {
+		return config
+	}
+	staged := filepath.Join(r.TempDir, "testcoverage-staged.yml")
+	data, err := r.Git("show", ":"+coverageConfig)
+	if err != nil || os.WriteFile(staged, []byte(data), 0o600) != nil {
+		return staged + ".missing"
+	}
+	return staged
 }
 
 func (s *session) judgedPackages(r *check.Run) (map[string]bool, error) {

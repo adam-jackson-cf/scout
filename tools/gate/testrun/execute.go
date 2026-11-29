@@ -141,18 +141,94 @@ func (s *session) run(r *check.Run, tier string) (string, error) {
 	if len(want) == 0 {
 		return path, WriteReport(path, Report{Tier: tier, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)})
 	}
-	args, guard := s.args(tier, want)
-	if cover := s.coverProfile(r, tier); cover != "" {
-		args = append(args[:1], append([]string{"-coverprofile=" + cover}, args[1:]...)...)
-	}
-	res, err := goCommand(s.col.Root, s.list.env, 4*s.timeout+10*time.Minute, args...)
+	runs, guard := s.invocations(tier, want)
+	res, err := s.execute(runs, s.coverProfile(r, tier))
 	if err != nil {
 		return "", err
 	}
 	return path, WriteReport(path, Normalise(tier, guard, res, parseEvents(res.out)))
 }
 
-func (s *session) args(tier string, want map[string]bool) ([]string, string) {
+func (s *session) execute(runs [][]string, cover string) (result, error) {
+	var all result
+	var parts []string
+	for i, args := range runs {
+		if cover != "" {
+			part := fmt.Sprintf("%s.%d", cover, i)
+			parts = append(parts, part)
+			args = append([]string{args[0], "-coverprofile=" + part}, args[1:]...)
+		}
+		res, err := goCommand(s.col.Root, s.list.env, 4*s.timeout+10*time.Minute, args...)
+		if err != nil {
+			return res, err
+		}
+		all = combine(all, res, i == 0)
+	}
+	if cover == "" {
+		return all, nil
+	}
+	return all, mergeProfiles(cover, parts, nil)
+}
+
+func combine(all, res result, first bool) result {
+	if first {
+		return res
+	}
+	all.out = append(all.out, res.out...)
+	all.elapsed += res.elapsed
+	if all.exit == 0 {
+		all.exit = res.exit
+	}
+	return all
+}
+
+func (s *session) invocations(tier string, want map[string]bool) ([][]string, string) {
+	flags, guard := s.flags(tier)
+	byPkg, names := map[string]map[string]bool{}, map[string]bool{}
+	for key := range want {
+		st := s.list.byKey[key]
+		if byPkg[st.ImportPath] == nil {
+			byPkg[st.ImportPath] = map[string]bool{}
+		}
+		byPkg[st.ImportPath][st.Name], names[st.Name] = true, true
+	}
+	pkgs := make(map[string]bool, len(byPkg))
+	for pkg := range byPkg {
+		pkgs[pkg] = true
+	}
+	if tier == TierT1 {
+		return [][]string{append(flags, sortedKeys(pkgs, nil)...)}, guard
+	}
+	var shared []string
+	var runs [][]string
+	for _, pkg := range sortedKeys(pkgs, nil) {
+		if s.collides(pkg, names, want) {
+			runs = append(runs, append(append(append([]string{}, flags...), "-run", runPattern(byPkg[pkg])), pkg))
+			continue
+		}
+		shared = append(shared, pkg)
+	}
+	if len(shared) > 0 {
+		runs = append([][]string{append(append(append([]string{}, flags...), "-run", runPattern(names)), shared...)}, runs...)
+	}
+	return runs, guard
+}
+
+func (s *session) collides(pkg string, names, want map[string]bool) bool {
+	for name := range names {
+		key := pkgKey(pkg, name)
+		if _, listed := s.list.byKey[key]; listed && !want[key] {
+			return true
+		}
+	}
+	return false
+}
+
+func runPattern(names map[string]bool) string {
+	return "^(" + strings.Join(sortedKeys(names, regexp.QuoteMeta), "|") + ")$"
+}
+
+func (s *session) flags(tier string) ([]string, string) {
 	t := s.col.Tiers
 	args := []string{"test", "-json", "-count=1", "-timeout", s.timeout.String()}
 	guard := ""
@@ -170,15 +246,7 @@ func (s *session) args(tier string, want map[string]bool) ([]string, string) {
 	default:
 		args = append(args, "-tags", strings.TrimPrefix(tier, laterPrefix))
 	}
-	pkgs, names := map[string]bool{}, map[string]bool{}
-	for key := range want {
-		st := s.list.byKey[key]
-		pkgs[st.ImportPath], names[st.Name] = true, true
-	}
-	if tier != TierT1 {
-		args = append(args, "-run", "^("+strings.Join(sortedKeys(names, regexp.QuoteMeta), "|")+")$")
-	}
-	return append(args, sortedKeys(pkgs, nil)...), guard
+	return args, guard
 }
 
 func sortedKeys(m map[string]bool, quote func(string) string) []string {
