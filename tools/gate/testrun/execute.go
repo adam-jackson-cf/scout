@@ -236,6 +236,20 @@ func runPattern(names map[string]bool) string {
 	return "^(" + strings.Join(sortedKeys(names, regexp.QuoteMeta), "|") + ")$"
 }
 
+func tierTags(t testsource.Tiers, tier string) string {
+	switch tier {
+	case TierT1:
+		return ""
+	case TierT1Deferred:
+		return t.Deferred
+	case TierT2:
+		return t.Boundary
+	case TierT2Deferred:
+		return t.Boundary + "," + t.Deferred
+	}
+	return strings.TrimPrefix(tier, laterPrefix)
+}
+
 func (s *session) flags(tier string) ([]string, string) {
 	t := s.col.Tiers
 	args := []string{"test", "-json", "-count=1", "-timeout", s.timeout.String()}
