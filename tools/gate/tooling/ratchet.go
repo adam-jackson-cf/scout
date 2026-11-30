@@ -77,27 +77,24 @@ func overrideChanges(base, head coverageFloor) []string {
 		}
 	}
 	for _, o := range head.Override {
-		if !baseOverride[o.Path] {
-			out = append(out, fmt.Sprintf("adds an override for %s at %v%s", o.Path, o.Threshold, belowFloor(o.Threshold, head)))
+		if below := belowFloor(o.Threshold, base); !baseOverride[o.Path] && below != "" {
+			out = append(out, fmt.Sprintf("adds an override for %s at %v, below %s", o.Path, o.Threshold, below))
 		}
 	}
 	return out
 }
 
-func belowFloor(threshold float64, head coverageFloor) string {
+func belowFloor(threshold float64, base coverageFloor) string {
 	var below []string
 	for _, p := range []struct {
 		name  string
 		floor *float64
-	}{{"threshold.package", head.Threshold.Package}, {"threshold.file", head.Threshold.File}} {
+	}{{"threshold.package", base.Threshold.Package}, {"threshold.file", base.Threshold.File}} {
 		if p.floor != nil && threshold < *p.floor {
 			below = append(below, fmt.Sprintf("%s %v", p.name, *p.floor))
 		}
 	}
-	if len(below) == 0 {
-		return ""
-	}
-	return ", below " + strings.Join(below, " and ")
+	return strings.Join(below, " and ")
 }
 
 func deref(v *float64) string {

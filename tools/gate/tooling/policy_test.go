@@ -108,6 +108,31 @@ func TestAddedLinesFollowHunkNumbers(t *testing.T) {
 	}
 }
 
+func TestAddedCoverageOverrideNeedsApprovalOnlyBelowTheBaseFloor(t *testing.T) {
+	base, err := parseFloor("threshold:\n  package: 60\n  file: 50\n  total: 0\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		override string
+		want     string
+	}{
+		{"  - threshold: 40\n    path: ^b$\n", "adds an override for ^b$ at 40, below threshold.package 60 and threshold.file 50"},
+		{"  - threshold: 55\n    path: ^b$\n", "adds an override for ^b$ at 55, below threshold.package 60"},
+		{"  - threshold: 60\n    path: ^b$\n", ""},
+		{"  - threshold: 95\n    path: ^b$\n", ""},
+	} {
+		head, err := parseFloor("threshold:\n  package: 60\n  file: 50\n  total: 0\noverride:\n" + tc.override)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(floorChanges(base, head), "; ")
+		if got != tc.want {
+			t.Fatalf("override %q: got %q, want %q", tc.override, got, tc.want)
+		}
+	}
+}
+
 func TestCoverageFloorChangesAreDetected(t *testing.T) {
 	base, err := parseFloor("threshold:\n  total: 80\noverride:\n  - threshold: 85\n    path: ^a$\n")
 	if err != nil {
@@ -116,14 +141,6 @@ func TestCoverageFloorChangesAreDetected(t *testing.T) {
 	same, _ := parseFloor("threshold:\n  total: 81\noverride:\n  - threshold: 90\n    path: ^a$\n")
 	if got := floorChanges(base, same); len(got) != 0 {
 		t.Fatalf("raising the floor reported %v", got)
-	}
-	added, _ := parseFloor("threshold:\n  total: 80\n  package: 60\noverride:\n  - threshold: 85\n    path: ^a$\n  - threshold: 40\n    path: ^b$\n")
-	if got := floorChanges(base, added); len(got) != 1 || got[0] != "adds an override for ^b$ at 40, below threshold.package 60" {
-		t.Fatalf("want the added override below the package floor, got %v", got)
-	}
-	raised, _ := parseFloor("threshold:\n  total: 80\noverride:\n  - threshold: 85\n    path: ^a$\n  - threshold: 95\n    path: ^c$\n")
-	if got := floorChanges(base, raised); len(got) != 1 || got[0] != "adds an override for ^c$ at 95" {
-		t.Fatalf("want every added override to need an approval, got %v", got)
 	}
 	lower, _ := parseFloor("threshold:\n  total: 70\nexclude:\n  paths: [x]\n")
 	got := floorChanges(base, lower)
