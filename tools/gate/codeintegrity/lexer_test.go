@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"scout/tools/gate/codeintegrity/repofile"
 )
 
 func bodies(src string, sx syntax) []string {
@@ -119,6 +121,8 @@ func TestDirectivesKeepToolCommentsOnly(t *testing.T) {
 		{Line: 9, Body: "nolint:errcheck // reason"},
 		{Line: 9, Body: "SPDX-License-Identifier: MIT"},
 		{Line: 9, Body: "markdownlint-disable MD013"},
+		{Line: 9, Body: "shellcheck disable=SC2053"},
+		{Line: 9, Body: "shellcheck source=scripts/sha256.sh"},
 		{Line: 9, Body: "vim: set ts=4 sw=4:"},
 		{Line: 9, Body: "vi: noai:ts=4:sw=4"},
 		{Line: 9, Body: "-*- mode: python -*-"},
@@ -134,12 +138,31 @@ func TestDirectivesKeepToolCommentsOnly(t *testing.T) {
 		{Line: 9, Body: "explain why noqa is here"},
 		{Line: 9, Body: "ex: see the note below"},
 		{Line: 9, Body: "TODO fix later"},
+		{Line: 9, Body: "shellcheck flags this loop"},
+		{Line: 9, Raw: "// Output: hello", Body: "Output: hello"},
 		{Line: 9, Raw: "// go:build linux", Body: "go:build linux"},
 	}
 	for _, c := range block {
 		if isDirective(c, goSource) {
 			t.Errorf("%+v treated as a directive", c)
 		}
+	}
+}
+
+func TestExampleOutputLinesPassOnlyInGoTestFiles(t *testing.T) {
+	src := "package p\n\nfunc ExampleTotal() {\n\tfmt.Println(1)\n\tfmt.Println(2)\n\t// Output:\n\t// 1\n\t// 2\n}\n\nfunc ExampleSet() {\n\t// Unordered output: a\n}\n\n// a later note\n"
+	comments, err := goComments([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := repofile.File{Path: "p/p_test.go"}
+	got := commentFindings(f, comments, goSource)
+	if len(got) != 1 || got[0].Line != 15 {
+		t.Fatalf("in a test file want only the later note, got %v", got)
+	}
+	f.Path = "p/p.go"
+	if got := commentFindings(f, comments, goSource); len(got) != 5 {
+		t.Fatalf("outside test files every comment is added, got %v", got)
 	}
 }
 
