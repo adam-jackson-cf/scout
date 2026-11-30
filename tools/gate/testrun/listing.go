@@ -37,6 +37,7 @@ type listing struct {
 	byTier   map[string]map[string]bool
 	byKey    map[string]testsource.StaticTest
 	failures []check.Finding
+	failedBy map[string][]check.Finding
 	env      []string
 }
 
@@ -62,7 +63,7 @@ func (l *listing) tagSets() map[string]string {
 }
 
 func buildListing(r *check.Run, col *testsource.Collection, env []string) (*listing, error) {
-	l := &listing{col: col, byTier: map[string]map[string]bool{}, byKey: map[string]testsource.StaticTest{}, env: env}
+	l := &listing{col: col, byTier: map[string]map[string]bool{}, byKey: map[string]testsource.StaticTest{}, failedBy: map[string][]check.Finding{}, env: env}
 	pkgs := map[string]bool{}
 	for _, t := range col.Tests {
 		pkgs[t.ImportPath] = true
@@ -108,6 +109,7 @@ func (l *listing) listAll(r *check.Run) (map[string]map[string]bool, error) {
 			defer mu.Unlock()
 			out[key] = ids
 			l.failures = append(l.failures, fails...)
+			l.failedBy[tags] = fails
 			if err != nil {
 				errs <- err
 			}

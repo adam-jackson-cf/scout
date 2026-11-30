@@ -12,7 +12,8 @@ import (
 func Checks() []check.Check {
 	return []check.Check{
 		{Name: "test.tiers", Rules: []string{"TEST.tier-selectors", "TEST.failure-propagation"}, Run: runTiers},
-		{Name: "test.run", Rules: []string{"TEST.failure-propagation", "TEST.no-evasion", "TEST.t1-isolation", "TEST.user-data-guard"}, Modes: []check.Mode{check.Commit, check.CI, check.Later}, Run: runTests},
+		{Name: "test.run", Rules: []string{"TEST.failure-propagation", "TEST.no-evasion", "TEST.t1-isolation", "TEST.user-data-guard"}, Modes: []check.Mode{check.Commit, check.CI, check.RunTier}, Run: runTests},
+		{Name: "test.coverage", Rules: []string{coverageRule}, Modes: []check.Mode{check.Commit, check.CI}, Run: runCoverage},
 		{Name: "test.budget", Rules: []string{"TEST.budget.t1-time", "TEST.budget.per-test-time"}, Modes: []check.Mode{check.Commit}, Run: runBudget},
 	}
 }
@@ -79,6 +80,9 @@ func runTests(r *check.Run) ([]check.Finding, error) {
 		return nil, err
 	}
 	var out []check.Finding
+	if r.Mode == check.RunTier {
+		out = append(out, s.list.failedBy[tierTags(s.col.Tiers, r.Tier)]...)
+	}
 	for _, tier := range tiers {
 		path, err := s.run(r, tier)
 		if err != nil {

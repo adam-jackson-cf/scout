@@ -25,7 +25,7 @@ Bootstrap the pinned toolchain and build:
 git submodule update --init          # third_party/clawpatch at the pinned revision
 scripts/bootstrap-tools.sh           # pinned, checksum-verified tools into .tools/
 source .tools/activate               # like a venv; undo with: scout_deactivate
-go build ./... && go test ./...
+go build ./... && go run ./tools/gate run --tier t1   # T2: --tier t2; see CONTRIBUTING.md
 go install ./cmd/scout               # puts scout in $(go env GOPATH)/bin; add that to PATH
 ```
 

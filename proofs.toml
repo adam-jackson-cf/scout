@@ -289,7 +289,7 @@ status = "gate"
 [[claim.enforced_by]]
 point = "later"
 file = ".github/workflows/later.yml"
-ref = "go run ./tools/gate later --tier"
+ref = "go run ./tools/gate run --tier"
 
 [[claim.canary]]
 command = ["go", "run", "./tools/gate", "ci", "--only", "test.placement", "--path", "{fixture}"]
@@ -404,7 +404,7 @@ rule = "TEST.tier-selectors"
 timeout_seconds = 120
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate", "later", "--tier", "t2-deferred", "--only", "test.run", "--path", "{fixture}"]
+command = ["go", "run", "./tools/gate", "run", "--tier", "t2-deferred", "--only", "test.run", "--path", "{fixture}"]
 passing = "tools/gate/testdata/canary/test-deferral/compliant"
 violating = "tools/gate/testdata/canary/test-deferral/failing"
 expect = "TEST.failure-propagation: TestTotalOfLargeInputStaysExact failed in t2-deferred"
@@ -412,7 +412,7 @@ rule = "TEST.failure-propagation"
 timeout_seconds = 120
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate", "later", "--tier", "t3-live", "--only", "test.run", "--path", "{fixture}"]
+command = ["go", "run", "./tools/gate", "run", "--tier", "t3-live", "--only", "test.run", "--path", "{fixture}"]
 passing = "tools/gate/testdata/canary/test-later/compliant"
 violating = "tools/gate/testdata/canary/test-later/failing"
 expect = "TEST.failure-propagation: TestTotalMatchesTheLiveService failed in t3-live"
@@ -425,6 +425,30 @@ passing = "tools/gate/testdata/canary/test-later/failing"
 violating = "tools/gate/testdata/canary/test-run/failing"
 expect = "TEST.failure-propagation: TestTotalAddsEveryValue failed in t1"
 rule = "TEST.failure-propagation"
+timeout_seconds = 120
+
+[[claim]]
+id = "test.coverage-floor"
+rules = ["TEST.coverage-floor"]
+control = [".testcoverage.yml", "tools/gate/testrun/coverage.go"]
+
+[[claim.enforced_by]]
+point = "hook"
+file = ".githooks/pre-commit"
+ref = "go run ./tools/gate commit"
+
+[[claim.enforced_by]]
+point = "ci"
+file = ".github/workflows/gate.yml"
+ref = "go run ./tools/gate ci"
+status = "gate"
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.coverage", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-coverage/compliant"
+violating = "tools/gate/testdata/canary/test-coverage/violating"
+expect = "TEST.coverage-floor: report coverage 0.0% (0/1) is below its floor 100%"
+rule = "TEST.coverage-floor"
 timeout_seconds = 120
 
 [[claim]]
