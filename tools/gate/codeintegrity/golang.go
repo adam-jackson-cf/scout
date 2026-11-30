@@ -5,6 +5,9 @@ import (
 	"go/scanner"
 	"go/token"
 	"strings"
+
+	"scout/tools/gate/check"
+	"scout/tools/gate/codeintegrity/repofile"
 )
 
 func goComments(src []byte) ([]comment, error) {
@@ -37,4 +40,12 @@ func goComments(src []byte) ([]comment, error) {
 		return out, fmt.Errorf("line %d: %s", errs[0].Pos.Line, errs[0].Msg)
 	}
 	return out, nil
+}
+
+func goParseFailure(f repofile.File, err error, rule string) *check.Finding {
+	return &check.Finding{
+		File: f.Path, Line: 1, Rule: rule,
+		Problem: "cannot parse Go source: " + err.Error(),
+		Fix:     "fix the Go syntax error so the file parses",
+	}
 }
