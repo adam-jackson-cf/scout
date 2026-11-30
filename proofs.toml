@@ -650,6 +650,14 @@ expect = "TEST.coverage-ratchet: adds a coverage-ignore coverage pragma"
 rule = "TEST.coverage-ratchet"
 timeout_seconds = 120
 
+[[claim.canary]]
+command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ratchet", "{fixture}"]
+passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
+violating = "tools/gate/testdata/canary/coverage-ratchet/violating-added-override"
+expect = "TEST.coverage-ratchet: adds an override for ^internal/association$ at 40, below threshold.package 60 without an approval reference"
+rule = "TEST.coverage-ratchet"
+timeout_seconds = 120
+
 [[claim]]
 id = "python.quality"
 rules = ["PYQ200", "PYQ203", "PYQ220", "PYQ221", "PYQ230", "PYQ231", "PYQ299"]

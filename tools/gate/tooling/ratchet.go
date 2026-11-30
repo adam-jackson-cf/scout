@@ -54,21 +54,50 @@ func floorChanges(base, head coverageFloor) []string {
 			out = append(out, fmt.Sprintf("lowers %s from %v to %v", p.name, *p.b, deref(p.h)))
 		}
 	}
-	headOverride := map[string]float64{}
-	for _, o := range head.Override {
-		headOverride[o.Path] = o.Threshold
-	}
-	for _, o := range base.Override {
-		h, ok := headOverride[o.Path]
-		if !ok || h < o.Threshold {
-			out = append(out, fmt.Sprintf("lowers the override for %s from %v to %v", o.Path, o.Threshold, h))
-		}
-	}
+	out = append(out, overrideChanges(base, head)...)
 	b, h := sortedCopy(base.Exclude.Paths), sortedCopy(head.Exclude.Paths)
 	if strings.Join(b, "\x00") != strings.Join(h, "\x00") {
 		out = append(out, fmt.Sprintf("changes exclude.paths from %v to %v", b, h))
 	}
 	return out
+}
+
+func overrideChanges(base, head coverageFloor) []string {
+	var out []string
+	headOverride := map[string]float64{}
+	for _, o := range head.Override {
+		headOverride[o.Path] = o.Threshold
+	}
+	baseOverride := map[string]bool{}
+	for _, o := range base.Override {
+		baseOverride[o.Path] = true
+		h, ok := headOverride[o.Path]
+		if !ok || h < o.Threshold {
+			out = append(out, fmt.Sprintf("lowers the override for %s from %v to %v", o.Path, o.Threshold, h))
+		}
+	}
+	for _, o := range head.Override {
+		if !baseOverride[o.Path] {
+			out = append(out, fmt.Sprintf("adds an override for %s at %v%s", o.Path, o.Threshold, belowFloor(o.Threshold, head)))
+		}
+	}
+	return out
+}
+
+func belowFloor(threshold float64, head coverageFloor) string {
+	var below []string
+	for _, p := range []struct {
+		name  string
+		floor *float64
+	}{{"threshold.package", head.Threshold.Package}, {"threshold.file", head.Threshold.File}} {
+		if p.floor != nil && threshold < *p.floor {
+			below = append(below, fmt.Sprintf("%s %v", p.name, *p.floor))
+		}
+	}
+	if len(below) == 0 {
+		return ""
+	}
+	return ", below " + strings.Join(below, " and ")
 }
 
 func deref(v *float64) string {
@@ -181,7 +210,7 @@ func floorFindings(r *check.Run, revs revisionPair, head coverageFloor) ([]check
 	}
 	var out []check.Finding
 	for _, c := range changes {
-		out = append(out, check.Finding{File: coverageConfig, Rule: ratchetRule, Problem: c + " without an approval reference", Fix: "restore the floor, or add an owner-approved proofs.toml [[exception]] with rule = \"" + ratchetRule + "\" and path = \"" + coverageConfig + "\" in the same change"})
+		out = append(out, check.Finding{File: coverageConfig, Rule: ratchetRule, Problem: c + " without an approval reference", Fix: "restore the floor or remove the added override, or add an owner-approved proofs.toml [[exception]] with rule = \"" + ratchetRule + "\" and path = \"" + coverageConfig + "\" in the same change"})
 	}
 	return out, nil
 }

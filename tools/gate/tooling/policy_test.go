@@ -117,6 +117,14 @@ func TestCoverageFloorChangesAreDetected(t *testing.T) {
 	if got := floorChanges(base, same); len(got) != 0 {
 		t.Fatalf("raising the floor reported %v", got)
 	}
+	added, _ := parseFloor("threshold:\n  total: 80\n  package: 60\noverride:\n  - threshold: 85\n    path: ^a$\n  - threshold: 40\n    path: ^b$\n")
+	if got := floorChanges(base, added); len(got) != 1 || got[0] != "adds an override for ^b$ at 40, below threshold.package 60" {
+		t.Fatalf("want the added override below the package floor, got %v", got)
+	}
+	raised, _ := parseFloor("threshold:\n  total: 80\noverride:\n  - threshold: 85\n    path: ^a$\n  - threshold: 95\n    path: ^c$\n")
+	if got := floorChanges(base, raised); len(got) != 1 || got[0] != "adds an override for ^c$ at 95" {
+		t.Fatalf("want every added override to need an approval, got %v", got)
+	}
 	lower, _ := parseFloor("threshold:\n  total: 70\nexclude:\n  paths: [x]\n")
 	got := floorChanges(base, lower)
 	if len(got) != 3 {
