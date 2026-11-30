@@ -83,3 +83,7 @@ codebase inertia (H*, HA*, HQ\*) are not run here: they belong to inertia-bench
 ## Code structure
 
 - Before adding, moving, renaming or restructuring code, read the `code-structure` skill at `.agents/skills/code-structure/SKILL.md`.
+
+## Tests
+
+- Before writing, changing, moving or deleting tests, read the `testing-approach` skill at `.agents/skills/testing-approach/SKILL.md`.
