@@ -37,7 +37,11 @@ go run ./tools/gate list
 ```
 
 `run --tier` runs exactly one test tier, with the same selection, T1 sandbox and
-temporary HOME as the hook. Use it instead of `go test ./...`, which also runs the frozen
+temporary HOME as the hook. On macOS the T1 sandbox fails a test that starts a
+process, uses the network or writes under the real home. On Linux it blocks the
+network and the real home only, and does not block process creation; the required
+CI jobs run on macOS, so CI always applies the full sandbox (owner decision,
+2026-11-30). Use it instead of `go test ./...`, which also runs the frozen
 `evaluation/` study tests and runs no T2 test:
 
 ```sh
@@ -57,6 +61,11 @@ and that its canaries pass and fail as declared:
 ```sh
 go run ./tools/gate proofs
 ```
+
+Branch protection requires the `gate` and `proofs` statuses, not a review, so
+`.github/CODEOWNERS` is not a gate control. It stays because Scout itself reads
+it: its owners may override a finding when Scout assesses this repository (owner
+decision, 2026-11-30).
 
 ## Accounts, external tools and fixture data
 

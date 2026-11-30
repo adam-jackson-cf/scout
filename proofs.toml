@@ -211,7 +211,7 @@ timeout_seconds = 120
 [[claim]]
 id = "proofs.validator"
 rules = ["GATE.*"]
-control = ["tools/validate_rule_coverage.py", "tools/gate/selfcheck", ".github/CODEOWNERS"]
+control = ["tools/validate_rule_coverage.py", "tools/gate/selfcheck"]
 
 [[claim.enforced_by]]
 point = "ci"
@@ -389,30 +389,6 @@ passing = "tools/gate/testdata/canary/test-later/failing"
 violating = "tools/gate/testdata/canary/test-run/failing"
 expect = "TEST.failure-propagation: TestTotalAddsEveryValue failed in t1"
 rule = "TEST.failure-propagation"
-timeout_seconds = 120
-
-[[claim]]
-id = "test.coverage-floor"
-rules = ["TEST.coverage-floor"]
-control = [".testcoverage.yml", "tools/gate/testrun/coverage.go"]
-
-[[claim.enforced_by]]
-point = "hook"
-file = ".githooks/pre-commit"
-ref = "go run ./tools/gate commit"
-
-[[claim.enforced_by]]
-point = "ci"
-file = ".github/workflows/gate.yml"
-ref = "go run ./tools/gate ci"
-status = "gate"
-
-[[claim.canary]]
-command = ["go", "run", "./tools/gate", "ci", "--only", "test.coverage", "--path", "{fixture}"]
-passing = "tools/gate/testdata/canary/test-coverage/compliant"
-violating = "tools/gate/testdata/canary/test-coverage/violating"
-expect = "TEST.coverage-floor: report coverage 0.0% (0/1) is below its floor 100%"
-rule = "TEST.coverage-floor"
 timeout_seconds = 120
 
 [[claim]]
@@ -621,7 +597,7 @@ timeout_seconds = 120
 [[claim]]
 id = "test.coverage-ratchet"
 rules = ["TEST.coverage-ratchet"]
-control = [".testcoverage.yml", "tools/gate/tooling", "tools/gate/basediff/scenario"]
+control = [".testcoverage.yml", "tools/gate/tooling", "tools/gate/basediff/scenario", "tools/gate/testrun/coverage.go"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -647,6 +623,14 @@ command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ra
 passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
 violating = "tools/gate/testdata/canary/coverage-ratchet/violating-pragma"
 expect = "TEST.coverage-ratchet: adds a coverage-ignore coverage pragma"
+rule = "TEST.coverage-ratchet"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.coverage", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-coverage/compliant"
+violating = "tools/gate/testdata/canary/test-coverage/violating"
+expect = "TEST.coverage-ratchet: report coverage 0.0% (0/1) is below its floor 100%"
 rule = "TEST.coverage-ratchet"
 timeout_seconds = 120
 
