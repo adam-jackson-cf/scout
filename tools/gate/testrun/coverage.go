@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"scout/tools/gate/check"
+	"scout/tools/gate/testsource"
 )
 
 const (
@@ -35,7 +36,7 @@ func runCoverage(r *check.Run) ([]check.Finding, error) {
 	if err := s.prepare(r); err != nil {
 		return nil, err
 	}
-	config := filepath.Join(s.col.Root, coverageConfig)
+	config := s.coverageConfig(r)
 	if _, err := os.Stat(config); err != nil {
 		return []check.Finding{{File: coverageConfig, Rule: coverageRule, Problem: "no coverage floor config", Fix: "restore " + coverageConfig + " with the owner-approved floors"}}, nil
 	}
@@ -59,6 +60,50 @@ func runCoverage(r *check.Run) ([]check.Finding, error) {
 	return floorCheck(s.col.Root, tool, config, merged)
 }
 
+func (s *session) untestedPackages() ([]string, error) {
+	res, err := goCommand(s.col.Root, s.list.env, 5*time.Minute, "list", "-f", "{{.ImportPath}}\t{{join .GoFiles \",\"}}", "./...")
+	if err != nil {
+		return nil, err
+	}
+	if res.exit != 0 {
+		return nil, fmt.Errorf("go list ./...: %s", strings.TrimSpace(string(res.out)))
+	}
+	tested := map[string]bool{}
+	for _, p := range s.list.packages {
+		tested[p] = true
+	}
+	var out []string
+	for _, line := range strings.Split(string(res.out), "\n") {
+		pkg, files, _ := strings.Cut(line, "\t")
+		first, _, _ := strings.Cut(files, ",")
+		if first != "" && !tested[pkg] && s.judged(pkg, first) {
+			out = append(out, pkg)
+		}
+	}
+	return out, nil
+}
+
+func (s *session) judged(pkg, file string) bool {
+	dir := strings.TrimPrefix(strings.TrimPrefix(pkg, s.col.Module), "/")
+	if testsource.Excluded(s.col.Exclude, path.Join(dir, file)) {
+		return false
+	}
+	return s.col.Support == "" || dir != s.col.Support && !strings.HasPrefix(dir, s.col.Support+"/")
+}
+
+func (s *session) coverageConfig(r *check.Run) string {
+	config := filepath.Join(s.col.Root, coverageConfig)
+	if r.Mode != check.Commit || r.Explicit || s.col.Fixture {
+		return config
+	}
+	staged := filepath.Join(r.TempDir, "testcoverage-staged.yml")
+	data, err := r.Git("show", ":"+coverageConfig)
+	if err != nil || os.WriteFile(staged, []byte(data), 0o600) != nil {
+		return staged + ".missing"
+	}
+	return staged
+}
+
 func (s *session) judgedPackages(r *check.Run) (map[string]bool, error) {
 	if r.Mode != check.Commit || r.Explicit {
 		return nil, nil
@@ -76,6 +121,9 @@ func (s *session) judgedPackages(r *check.Run) (map[string]bool, error) {
 	keep := map[string]bool{}
 	for _, pkg := range s.list.packages {
 		keep[pkg] = !skipped[pkg]
+	}
+	for _, pkg := range s.untested {
+		keep[pkg] = true
 	}
 	return keep, nil
 }

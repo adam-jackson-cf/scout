@@ -21,6 +21,7 @@ type Collection struct {
 	Fixture bool
 	Tiers   Tiers
 	Exclude []string
+	Support string
 	Tests   []StaticTest
 	Files   []StaticFile
 }
@@ -38,7 +39,7 @@ func Collect(r *check.Run) (*Collection, error) {
 	if err != nil {
 		return nil, err
 	}
-	col := &Collection{Root: c.root, Module: c.module, Fixture: c.fixture, Tiers: c.set.Tiers, Exclude: c.set.Layout.Exclude}
+	col := &Collection{Root: c.root, Module: c.module, Fixture: c.fixture, Tiers: c.set.Tiers, Exclude: c.set.Layout.Exclude, Support: c.set.Layout.SupportDir}
 	for _, f := range c.files {
 		if !f.Test || inFixtures(f.Path, c.set.Layout.FixturesDir) {
 			continue

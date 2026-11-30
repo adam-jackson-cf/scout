@@ -80,6 +80,9 @@ func runTests(r *check.Run) ([]check.Finding, error) {
 		return nil, err
 	}
 	var out []check.Finding
+	if r.Mode == check.RunTier {
+		out = append(out, s.list.failedBy[tierTags(s.col.Tiers, r.Tier)]...)
+	}
 	for _, tier := range tiers {
 		path, err := s.run(r, tier)
 		if err != nil {

@@ -57,7 +57,18 @@ func skipFindings(c *corpus, f *goFile) []check.Finding {
 	imports := importNames(f.AST)
 	tvars := testingVars(f.AST, imports)
 	var out []check.Finding
-	ast.Inspect(f.AST, func(n ast.Node) bool {
+	for _, d := range f.AST.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && c.run.Proofs.ExceptedTest("TEST.no-evasion", f.Path+"::"+fn.Name.Name, evasionCheck) {
+			continue
+		}
+		out = append(out, declSkips(c, f, d, imports, tvars)...)
+	}
+	return out
+}
+
+func declSkips(c *corpus, f *goFile, d ast.Decl, imports map[string]string, tvars map[string]bool) []check.Finding {
+	var out []check.Finding
+	ast.Inspect(d, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
