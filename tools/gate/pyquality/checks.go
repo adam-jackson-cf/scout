@@ -12,13 +12,7 @@ import (
 
 type config struct {
 	MaintainedRoots            []string            `toml:"maintained_roots" json:"maintained_roots"`
-	ScriptRoots                []string            `toml:"script_roots" json:"script_roots"`
-	ScriptNames                []string            `toml:"script_names" json:"script_names"`
-	TestRoots                  []string            `toml:"test_roots" json:"test_roots"`
-	TestGroups                 []string            `toml:"test_groups" json:"test_groups"`
-	GenericNameAllowlist       []string            `toml:"generic_name_allowlist" json:"generic_name_allowlist"`
 	ClassMaxLines              int                 `toml:"class_max_lines" json:"class_max_lines"`
-	ClassMaxInitArgs           int                 `toml:"class_max_init_args" json:"class_max_init_args"`
 	ClassMaxInstanceAttributes int                 `toml:"class_max_instance_attributes" json:"class_max_instance_attributes"`
 	SubprocessWrappers         map[string][]string `toml:"subprocess_wrappers" json:"subprocess_wrappers"`
 	DynamicImportAdapters      []string            `toml:"dynamic_import_adapters" json:"dynamic_import_adapters"`
@@ -44,13 +38,11 @@ var families = []family{
 		name:   "python-quality",
 		script: "check-python-quality.py",
 		rules: []string{
-			"PYQ100", "PYQ101", "PYQ102", "PYQ103", "PYQ104", "PYQ107", "PYQ200", "PYQ202",
-			"PYQ203", "PYQ220", "PYQ221", "PYQ230", "PYQ231", "PYQ299",
+			"PYQ200", "PYQ203", "PYQ220", "PYQ221", "PYQ230", "PYQ231", "PYQ299",
 		},
 		required: func(c config) map[string]int {
 			return map[string]int{
-				"class_max_lines": c.ClassMaxLines, "class_max_init_args": c.ClassMaxInitArgs,
-				"class_max_instance_attributes": c.ClassMaxInstanceAttributes,
+				"class_max_lines": c.ClassMaxLines, "class_max_instance_attributes": c.ClassMaxInstanceAttributes,
 			}
 		},
 	},

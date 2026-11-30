@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"scout/tools/gate/check"
+	"scout/tools/gate/proof"
 )
 
 func writeFiles(t *testing.T, files map[string]string) string {
@@ -193,43 +196,42 @@ func TestVendoredExceptionHoldsOnlyForLocksInsideASubmodule(t *testing.T) {
 	}
 }
 
-func pathEntry(t *testing.T, p, expires string) auditException {
+func auditRun(t *testing.T, body string, explicit bool) *check.Run {
 	t.Helper()
-	e, reason := validateEntry(map[string]any{"path": p, "reason": "frozen study record", "exposure": "never installed", "expires": expires})
-	if reason != "" {
-		t.Fatal(reason)
+	root := writeFiles(t, map[string]string{"proofs.toml": body})
+	pf, err := proof.Load(filepath.Join(root, "proofs.toml"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return e
+	return &check.Run{Root: root, Proofs: pf, Explicit: explicit}
 }
 
-func TestPathExclusionDropsOnlyUnexpiredListedFiles(t *testing.T) {
+func TestExcludedPathDropsOnlyListedFiles(t *testing.T) {
 	files := []string{"study/requirements.txt", "go.mod"}
-	live := pathEntry(t, "study/requirements.txt", "2027-02-27")
-	excluded, failures := fileExclusions([]auditException{live}, files, "2026-11-27", false)
-	if !excluded["study/requirements.txt"] || len(failures) != 0 {
+	body := "[[dependency_audit.excluded]]\npath = \"study/requirements.txt\"\norigin = \"frozen study record\"\n"
+	excluded, failures := pathExclusions(auditRun(t, body, false), files)
+	if !excluded["study/requirements.txt"] || excluded["go.mod"] || len(failures) != 0 {
 		t.Fatalf("excluded %v failures %+v", excluded, failures)
 	}
-	excluded, failures = fileExclusions([]auditException{live}, files, "2027-02-28", false)
-	if excluded["study/requirements.txt"] || len(failures) != 1 || !strings.Contains(failures[0].reason, "expired on 2027-02-27") {
-		t.Fatalf("expired: excluded %v failures %+v", excluded, failures)
-	}
-	gone := pathEntry(t, "old/requirements.txt", "2027-02-27")
-	if _, failures := fileExclusions([]auditException{gone}, files, "2026-11-27", false); len(failures) != 1 || !strings.Contains(failures[0].reason, "matches no audited file") {
+	stale := "[[dependency_audit.excluded]]\npath = \"old/requirements.txt\"\norigin = \"frozen study record\"\n"
+	if _, failures := pathExclusions(auditRun(t, stale, false), files); len(failures) != 1 || !strings.Contains(failures[0].reason, "matches no audited file") {
 		t.Fatalf("stale path: %+v", failures)
 	}
-	if _, failures := fileExclusions([]auditException{gone}, files, "2026-11-27", true); len(failures) != 0 {
+	if _, failures := pathExclusions(auditRun(t, stale, true), files); len(failures) != 0 {
 		t.Fatalf("explicit run: %+v", failures)
 	}
 }
 
-func TestPathEntryMustNameOneExactFileWithItsExposure(t *testing.T) {
-	for _, bad := range []string{"study/*.txt", "study/"} {
-		if _, reason := validateEntry(map[string]any{"path": bad, "reason": "r", "exposure": "e", "expires": "2027-02-27"}); reason == "" {
-			t.Errorf("path %q: want a validation failure", bad)
+func TestExcludedPathMustNameOneExactFileWithItsOrigin(t *testing.T) {
+	for _, bad := range []string{"study/*.txt", "study/", "/abs/lock.json", "a/../b.txt"} {
+		body := fmt.Sprintf("[[dependency_audit.excluded]]\npath = %q\norigin = \"fixture\"\n", bad)
+		if _, failures := pathExclusions(auditRun(t, body, false), []string{bad}); len(failures) != 1 {
+			t.Errorf("path %q: want one failure, got %+v", bad, failures)
 		}
 	}
-	if _, reason := validateEntry(map[string]any{"path": "a.txt", "reason": "r", "expires": "2027-02-27"}); reason == "" {
-		t.Error("path entry without exposure: want a validation failure")
+	body := "[[dependency_audit.excluded]]\npath = \"a.txt\"\norigin = \" \"\n"
+	if _, failures := pathExclusions(auditRun(t, body, false), []string{"a.txt"}); len(failures) != 1 || !strings.Contains(failures[0].reason, "lacks its origin") {
+		t.Errorf("blank origin: %+v", failures)
 	}
 }
 

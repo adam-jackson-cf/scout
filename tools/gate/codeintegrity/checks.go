@@ -186,6 +186,9 @@ func commentFindings(f repofile.File, comments []comment, lang language) []check
 		if isDirective(c, lang) {
 			continue
 		}
+		if f.RemovedEndsWith(strings.TrimSpace(c.Raw)) {
+			continue
+		}
 		if line, ok := f.AnyAdded(c.Line, c.EndLine); ok {
 			out = append(out, check.Finding{
 				File: f.Path, Line: line, Rule: ruleComments,

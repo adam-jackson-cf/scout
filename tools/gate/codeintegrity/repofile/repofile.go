@@ -20,9 +20,24 @@ import (
 )
 
 type File struct {
-	Path  string
-	Data  []byte
-	Added map[int]bool
+	Path    string
+	Data    []byte
+	Added   map[int]bool
+	Removed []string
+}
+
+type Patch struct {
+	Added   map[string]map[int]bool
+	Removed map[string][]string
+}
+
+func (f File) RemovedEndsWith(text string) bool {
+	for _, l := range f.Removed {
+		if strings.HasSuffix(strings.TrimSpace(l), text) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f File) IsAdded(line int) bool {
@@ -125,11 +140,11 @@ func Changed(r *check.Run, want func(string) bool) ([]File, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
-	added, err := addedLines(r)
+	p, err := patch(r)
 	if err != nil {
 		return nil, err
 	}
-	return repoFiles(r, names, want, added)
+	return repoFiles(r, names, want, &p)
 }
 
 func inScope(r *check.Run, names []string) ([]string, error) {
@@ -251,7 +266,7 @@ func symlinkInside(root, abs, name string) error {
 	return nil
 }
 
-func repoFiles(r *check.Run, names []string, want func(string) bool, added map[string]map[int]bool) ([]File, error) {
+func repoFiles(r *check.Run, names []string, want func(string) bool, p *Patch) ([]File, error) {
 	keep, err := keptNames(r, names, want)
 	if err != nil {
 		return nil, err
@@ -263,11 +278,12 @@ func repoFiles(r *check.Run, names []string, want func(string) bool, added map[s
 	out := make([]File, 0, len(keep))
 	for _, n := range keep {
 		f := File{Path: n, Data: data[n]}
-		if added != nil {
-			f.Added = added[n]
+		if p != nil {
+			f.Added = p.Added[n]
 			if f.Added == nil {
 				f.Added = map[int]bool{}
 			}
+			f.Removed = p.Removed[n]
 		}
 		out = append(out, f)
 	}
@@ -408,57 +424,70 @@ func describe(rev string) string {
 	return rev
 }
 
-func addedLines(r *check.Run) (map[string]map[int]bool, error) {
+func patch(r *check.Run) (Patch, error) {
 	args := []string{"-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"}
 	if r.Mode == check.Commit {
 		args = append(args, "--cached")
 	} else {
 		mb, err := r.Git("merge-base", r.Base, "HEAD")
 		if err != nil {
-			return nil, err
+			return Patch{}, err
 		}
 		args = append(args, strings.TrimSpace(mb), "HEAD")
 	}
 	raw, err := r.Git(args...)
 	if err != nil {
-		return nil, err
+		return Patch{}, err
 	}
 	return ParsePatch(raw), nil
 }
 
-func ParsePatch(raw string) map[string]map[int]bool {
-	out := map[string]map[int]bool{}
-	text := map[string]map[int]string{}
-	removed := map[string]int{}
-	var current map[int]bool
-	var currentText map[int]string
-	next := 0
+type patchParser struct {
+	out     map[string]map[int]bool
+	text    map[string]map[int]string
+	removed map[string]int
+	byFile  map[string][]string
+	name    string
+	next    int
+}
+
+func ParsePatch(raw string) Patch {
+	p := patchParser{out: map[string]map[int]bool{}, text: map[string]map[int]string{}, removed: map[string]int{}, byFile: map[string][]string{}}
 	for _, line := range strings.Split(raw, "\n") {
-		switch {
-		case strings.HasPrefix(line, "+++ "):
-			name := strings.TrimPrefix(line, "+++ ")
-			if unq, err := strconv.Unquote(name); err == nil {
-				name = unq
-			}
-			current, currentText = nil, nil
-			if strings.HasPrefix(name, "b/") {
-				name = strings.TrimPrefix(name, "b/")
-				current, currentText = map[int]bool{}, map[int]string{}
-				out[name], text[name] = current, currentText
-			}
-		case strings.HasPrefix(line, "--- "):
-		case strings.HasPrefix(line, "@@ "):
-			next, _ = hunkRange(line)
-		case strings.HasPrefix(line, "+") && current != nil:
-			current[next] = true
-			currentText[next] = strings.TrimSpace(line[1:])
-			next++
-		case strings.HasPrefix(line, "-"):
-			removed[strings.TrimSpace(line[1:])]++
+		p.line(line)
+	}
+	dropMoved(p.out, p.text, p.removed)
+	return Patch{Added: p.out, Removed: p.byFile}
+}
+
+func (p *patchParser) line(line string) {
+	switch {
+	case strings.HasPrefix(line, "+++ "):
+		p.file(strings.TrimPrefix(line, "+++ "))
+	case strings.HasPrefix(line, "--- "):
+	case strings.HasPrefix(line, "@@ "):
+		p.next, _ = hunkRange(line)
+	case strings.HasPrefix(line, "+") && p.name != "":
+		p.out[p.name][p.next] = true
+		p.text[p.name][p.next] = strings.TrimSpace(line[1:])
+		p.next++
+	case strings.HasPrefix(line, "-"):
+		p.removed[strings.TrimSpace(line[1:])]++
+		if p.name != "" {
+			p.byFile[p.name] = append(p.byFile[p.name], line[1:])
 		}
 	}
-	dropMoved(out, text, removed)
-	return out
+}
+
+func (p *patchParser) file(name string) {
+	if unq, err := strconv.Unquote(name); err == nil {
+		name = unq
+	}
+	p.name = ""
+	if strings.HasPrefix(name, "b/") {
+		p.name = strings.TrimPrefix(name, "b/")
+		p.out[p.name], p.text[p.name] = map[int]bool{}, map[int]string{}
+	}
 }
 
 func dropMoved(out map[string]map[int]bool, text map[string]map[int]string, removed map[string]int) {

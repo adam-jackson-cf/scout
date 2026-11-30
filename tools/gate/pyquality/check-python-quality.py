@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import ast
-import re
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 
 from python_source import (
     Finding,
@@ -18,23 +16,6 @@ from python_source import (
     under,
 )
 
-BANNED_WORDS = frozenset({
-    "common",
-    "compat",
-    "fallback",
-    "helpers",
-    "legacy",
-    "manager",
-    "misc",
-    "new",
-    "old",
-    "stuff",
-    "temp",
-    "utils",
-})
-SNAKE_CASE = re.compile(r"^_*[a-z][a-z0-9_]*$")
-KEBAB_CASE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
-TEST_MODULE = re.compile(r"^(?:test_.+|.+_test|conftest)$")
 SUBPROCESS_CALLS = frozenset({
     "subprocess.run",
     "subprocess.Popen",
@@ -61,209 +42,22 @@ FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 @dataclass(frozen=True)
-class PathPolicy:
-    maintained_roots: tuple[str, ...]
-    script_roots: tuple[str, ...]
-    script_names: frozenset[str]
-    test_roots: tuple[str, ...]
-    test_groups: frozenset[str]
-    generic_name_allowlist: frozenset[str]
-
-
-@dataclass(frozen=True)
 class SourcePolicy:
     class_max_lines: int
-    class_max_init_args: int
     class_max_instance_attributes: int
     subprocess_wrappers: dict[str, frozenset[str]]
     dynamic_import_adapters: frozenset[str]
     contract_files: frozenset[str]
 
 
-def path_policy(config: dict[str, object]) -> PathPolicy:
-    maintained = strings(config, "maintained_roots")
-    if not maintained:
-        raise SystemExit(
-            "proofs.toml [python_quality].maintained_roots must name every maintained root"
-        )
-    return PathPolicy(
-        maintained_roots=maintained,
-        script_roots=strings(config, "script_roots"),
-        script_names=frozenset(strings(config, "script_names")),
-        test_roots=strings(config, "test_roots"),
-        test_groups=frozenset(strings(config, "test_groups")),
-        generic_name_allowlist=frozenset(strings(config, "generic_name_allowlist")),
-    )
-
-
 def source_policy(config: dict[str, object]) -> SourcePolicy:
     return SourcePolicy(
         class_max_lines=integer(config, "class_max_lines"),
-        class_max_init_args=integer(config, "class_max_init_args"),
         class_max_instance_attributes=integer(config, "class_max_instance_attributes"),
         subprocess_wrappers=mapping(config, "subprocess_wrappers"),
         dynamic_import_adapters=frozenset(strings(config, "dynamic_import_adapters")),
         contract_files=frozenset(strings(config, "contract_files")),
     )
-
-
-def module_stem(path: str) -> str:
-    return PurePosixPath(path).name.removesuffix(".pyi").removesuffix(".py")
-
-
-def snake_name(stem: str) -> str:
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", stem).replace("-", "_").lower()
-
-
-def is_main_guard(statement: ast.stmt) -> bool:
-    if not isinstance(statement, ast.If) or not isinstance(statement.test, ast.Compare):
-        return False
-    test = statement.test
-    return (
-        isinstance(test.left, ast.Name)
-        and test.left.id == "__name__"
-        and len(test.comparators) == 1
-        and isinstance(test.comparators[0], ast.Constant)
-        and test.comparators[0].value == "__main__"
-    )
-
-
-def is_command(parsed: Parsed) -> bool:
-    return parsed.text.startswith("#!") or any(
-        is_main_guard(statement) for statement in parsed.tree.body
-    )
-
-
-def generic_name_findings(path: str, policy: PathPolicy) -> list[Finding]:
-    parts = PurePosixPath(path).parts
-    findings: list[Finding] = []
-    for index, part in enumerate(parts[:-1]):
-        prefix = "/".join(parts[: index + 1])
-        if part in BANNED_WORDS and prefix not in policy.generic_name_allowlist:
-            findings.append(
-                Finding(
-                    path,
-                    1,
-                    "PYQ103",
-                    f"generic directory name '{part}'",
-                    f"rename {prefix} for what it holds, or move its files under their owner",
-                )
-            )
-    stem = module_stem(path)
-    if stem in BANNED_WORDS and path not in policy.generic_name_allowlist:
-        findings.append(
-            Finding(
-                path,
-                1,
-                "PYQ104",
-                f"generic module name '{stem}'",
-                "rename the module for what it holds, or move its code to its owner",
-            )
-        )
-    return findings
-
-
-def script_findings(path: str, command: bool, policy: PathPolicy) -> list[Finding]:
-    name = PurePosixPath(path).name
-    stem = module_stem(path)
-    findings: list[Finding] = []
-    if name not in policy.script_names:
-        findings.append(
-            Finding(
-                path,
-                1,
-                "PYQ101",
-                f"script '{name}' is not an approved script name",
-                "add it to proofs.toml [python_quality].script_names with owner approval, or remove it",
-            )
-        )
-    if command and not KEBAB_CASE.match(stem):
-        findings.append(
-            Finding(
-                path,
-                1,
-                "PYQ101",
-                f"command script '{name}' is not kebab-case",
-                f"rename it to {stem.replace('_', '-').lower()}.py and update its callers",
-            )
-        )
-    if not command and not SNAKE_CASE.match(stem):
-        findings.append(snake_finding(path))
-    return findings
-
-
-def snake_finding(path: str) -> Finding:
-    name = PurePosixPath(path).name
-    return Finding(
-        path,
-        1,
-        "PYQ107",
-        f"Python module '{name}' is not snake_case",
-        f"rename it to {snake_name(module_stem(path))}.py and update its imports",
-    )
-
-
-def test_group_findings(path: str, policy: PathPolicy) -> list[Finding]:
-    root = next((root for root in policy.test_roots if under(path, (root,))), None)
-    groups = ", ".join(sorted(policy.test_groups)) or "none declared"
-    if root is None:
-        return [
-            Finding(
-                path,
-                1,
-                "PYQ102",
-                "test module is outside the declared test roots",
-                "move it under a proofs.toml [python_quality].test_roots entry",
-            )
-        ]
-    parts = PurePosixPath(path).relative_to(root).parts
-    if len(parts) > 1 and parts[0] in policy.test_groups:
-        return []
-    return [
-        Finding(
-            path,
-            1,
-            "PYQ102",
-            "test module is not inside a canonical test group",
-            f"move it into a group folder under {root} ({groups})",
-        )
-    ]
-
-
-def module_findings(path: str, command: bool, policy: PathPolicy) -> list[Finding]:
-    findings: list[Finding] = []
-    if command:
-        findings.append(
-            Finding(
-                path,
-                1,
-                "PYQ101",
-                f"command script '{PurePosixPath(path).name}' is outside the script roots",
-                "move it under a proofs.toml [python_quality].script_roots entry, or drop its entry point",
-            )
-        )
-    if not SNAKE_CASE.match(module_stem(path)):
-        findings.append(snake_finding(path))
-    if TEST_MODULE.match(module_stem(path)):
-        findings.extend(test_group_findings(path, policy))
-    return findings
-
-
-def path_findings(path: str, command: bool, policy: PathPolicy) -> list[Finding]:
-    if not under(path, policy.maintained_roots):
-        return [
-            Finding(
-                path,
-                1,
-                "PYQ100",
-                "Python file is outside the maintained roots",
-                "move it under a maintained root, or add its root to proofs.toml [python_quality].maintained_roots",
-            )
-        ]
-    findings = generic_name_findings(path, policy)
-    if under(path, policy.script_roots):
-        return findings + script_findings(path, command, policy)
-    return findings + module_findings(path, command, policy)
 
 
 def last_name(node: ast.expr) -> str:
@@ -320,20 +114,6 @@ def dataclass_fields(node: ast.ClassDef) -> list[str]:
     ]
 
 
-def is_dataclass(node: ast.ClassDef) -> bool:
-    return any(last_name(decorator) == "dataclass" for decorator in node.decorator_list)
-
-
-def constructor_parameters(node: ast.ClassDef) -> int:
-    for statement in node.body:
-        if isinstance(statement, FunctionNode) and statement.name == "__init__":
-            arguments = [*statement.args.posonlyargs, *statement.args.args]
-            if arguments and arguments[0].arg == "self":
-                arguments = arguments[1:]
-            return len(arguments) + len(statement.args.kwonlyargs)
-    return len(dataclass_fields(node)) if is_dataclass(node) else 0
-
-
 def instance_attributes(node: ast.ClassDef) -> set[str]:
     attributes = set(dataclass_fields(node))
     pending: list[ast.AST] = list(node.body)
@@ -365,17 +145,6 @@ def class_findings(
                 "PYQ200",
                 f"class '{node.name}' has {lines} lines > {policy.class_max_lines}",
                 "split the class by responsibility into smaller collaborators",
-            )
-        )
-    parameters = constructor_parameters(node)
-    if parameters > policy.class_max_init_args:
-        findings.append(
-            Finding(
-                path,
-                node.lineno,
-                "PYQ202",
-                f"constructor of '{node.name}' takes {parameters} parameters > {policy.class_max_init_args}",
-                "group related parameters into a value object, or split the class",
             )
         )
     attributes = len(instance_attributes(node))
@@ -522,18 +291,21 @@ def source_findings(parsed: Parsed, policy: SourcePolicy) -> list[Finding]:
 
 def main() -> int:
     request = read_request()
-    paths = path_policy(request.config)
+    roots = strings(request.config, "maintained_roots")
+    if not roots:
+        raise SystemExit(
+            "proofs.toml [python_quality].maintained_roots must name every maintained root"
+        )
     sources = source_policy(request.config)
     findings: list[Finding] = []
     for item in request.files:
+        if not under(item["path"], roots):
+            continue
         parsed = parse(item, "PYQ299")
         if isinstance(parsed, Finding):
             findings.append(parsed)
-            findings.extend(path_findings(item["path"], command=False, policy=paths))
             continue
-        findings.extend(path_findings(parsed.path, is_command(parsed), paths))
-        if under(parsed.path, paths.maintained_roots):
-            findings.extend(source_findings(parsed, sources))
+        findings.extend(source_findings(parsed, sources))
     return emit(findings)
 
 

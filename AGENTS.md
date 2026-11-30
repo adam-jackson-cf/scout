@@ -79,3 +79,7 @@ codebase inertia (H*, HA*, HQ\*) are not run here: they belong to inertia-bench
   key into the shell, write it to a file, or pass it as an argument; never use another project's secrets (e.g.
   finance-planner). Check availability by presence or length only. Never print Infisical config or vault files
   (`~/.infisical/*`); list key names only.
+
+## Code structure
+
+- Before adding, moving, renaming or restructuring code, read the `code-structure` skill at `.agents/skills/code-structure/SKILL.md`.

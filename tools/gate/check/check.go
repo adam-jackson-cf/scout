@@ -20,6 +20,7 @@ const (
 	Commit  Mode = "commit"
 	CI      Mode = "ci"
 	RunTier Mode = "run"
+	Proofs  Mode = "proofs"
 )
 
 type Finding struct {
@@ -65,7 +66,7 @@ type Check struct {
 
 func (c Check) Runs(m Mode) bool {
 	if len(c.Modes) == 0 {
-		return m != RunTier
+		return m == Commit || m == CI
 	}
 	for _, x := range c.Modes {
 		if x == m {

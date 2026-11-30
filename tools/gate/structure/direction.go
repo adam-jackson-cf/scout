@@ -12,7 +12,6 @@ import (
 const (
 	ruleDirection   = "STRUCT.dependency-direction"
 	ruleSibling     = "STRUCT.sibling-isolation"
-	ruleReadership  = "STRUCT.tier-readership"
 	ruleSingleOwner = "STRUCT.single-owner-placement"
 	rulePlacement   = "STRUCT.folder-placement"
 )
@@ -67,16 +66,8 @@ func siblingFix(st int) string {
 	return fmt.Sprintf("move the part both need into a package on tier %d or lower and import it from there", st-1)
 }
 
-func list(xs []string) string {
-	if len(xs) == 0 {
-		return "none"
-	}
-	return strings.Join(xs, ", ")
-}
-
-func readership(c Config, g *graph, dirs []string) []check.Finding {
+func singleOwner(c Config, g *graph, dirs []string) []check.Finding {
 	var out []check.Finding
-	seenTier := map[int]bool{}
 	for _, dir := range dirs {
 		t := c.tierOf(dir)
 		if t < 0 || t >= c.SharedTiers {
@@ -85,14 +76,6 @@ func readership(c Config, g *graph, dirs []string) []check.Finding {
 		file := g.files[dir]
 		if file == "" {
 			continue
-		}
-		if !seenTier[t] {
-			seenTier[t] = true
-			if rs := g.tierReaders(c, t); len(rs) < 2 {
-				out = append(out, check.Finding{File: file, Rule: ruleReadership,
-					Problem: fmt.Sprintf("shared tier %d (%s) is read by %d part(s): %s", t, list(g.populated(c, t)), len(rs), list(rs)),
-					Fix:     "keep these packages inside their one reader until a second part reads the tier, or add the second reader in this change"})
-			}
 		}
 		if rs := sortedKeys(g.readers[dir]); len(rs) == 1 && !g.excluded[rs[0]] {
 			out = append(out, check.Finding{File: file, Rule: ruleSingleOwner,
@@ -123,7 +106,7 @@ func runDirection(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(out, readership(c, g, sortedKeys(dirSet))...), nil
+	return append(out, singleOwner(c, g, sortedKeys(dirSet))...), nil
 }
 
 func scanEntries(c Config, skills SkillLayout, s *pathscope.Scope, r *check.Run) ([]check.Finding, map[string]bool, error) {

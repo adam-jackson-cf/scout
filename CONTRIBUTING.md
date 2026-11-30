@@ -25,8 +25,9 @@ git config core.hooksPath .githooks
 
 Run the gate by hand with the toolchain activated. `commit` judges staged changes;
 `ci` judges the branch against a base, as the required `gate` CI job does on every
-push and pull request. Both run the T1 and T2 tests and check the coverage floors in
-`.testcoverage.yml` against them. `--only` and `--path` narrow a run to named checks
+push and pull request; it also commits through the installed hook from a linked
+worktree to prove the hook leaves refs, branches and Git config unchanged. Both run
+the T1 and T2 tests and check the coverage floors in `.testcoverage.yml` against them. `--only` and `--path` narrow a run to named checks
 and paths:
 
 ```sh
@@ -54,7 +55,7 @@ The required `proofs` CI job checks that every claim in `proofs.toml` is enforce
 and that its canaries pass and fail as declared:
 
 ```sh
-python3 tools/validate_rule_coverage.py --root .
+go run ./tools/gate proofs
 ```
 
 ## Accounts, external tools and fixture data
