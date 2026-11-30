@@ -19,6 +19,9 @@ func deferralFindings(r *check.Run, col *testsource.Collection) []check.Finding 
 	var out []check.Finding
 	approved := map[string]bool{}
 	for _, e := range r.Proofs.Active(deferralRule, deferralCheck) {
+		if e.Check != deferralCheck {
+			continue
+		}
 		if !e.IsTestID() {
 			out = append(out, check.Finding{File: "proofs.toml", Rule: deferralRule, Problem: fmt.Sprintf("[[exception]] %s approves deferrals by path; a deferral approval names one test", e.Path), Fix: "set path to the deferred test's ID <file>::<TestName>, one exception per test"})
 			continue

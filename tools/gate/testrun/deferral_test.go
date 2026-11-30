@@ -67,3 +67,10 @@ func TestApprovalNamingNoDeferredTestIsStale(t *testing.T) {
 		t.Fatalf("stale approval passed: %v", fs)
 	}
 }
+
+func TestDeferralApprovalNeedsTheDeferralCheck(t *testing.T) {
+	noCheck := strings.Replace(approval("a/slow_test.go::TestSlow", "2999-12-31"), "check = \"test.deferral\"\n", "", 1)
+	if fs := deferralFindings(deferralRun(t, noCheck), deferredCollection("boundary && deferred")); !strings.Contains(problems(fs), "TestSlow is deferred (t2-deferred) without") {
+		t.Fatalf("an exception without check = \"test.deferral\" approved the deferral: %v", fs)
+	}
+}

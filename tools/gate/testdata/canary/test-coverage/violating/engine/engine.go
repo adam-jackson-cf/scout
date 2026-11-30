@@ -7,10 +7,3 @@ func Total(xs []int) int {
 	}
 	return sum
 }
-
-func Mean(xs []int) int {
-	if len(xs) == 0 {
-		return 0
-	}
-	return Total(xs) / len(xs)
-}
