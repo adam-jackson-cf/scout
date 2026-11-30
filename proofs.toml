@@ -237,7 +237,7 @@ expect = ["\"gate\"", "\"proofs\""]
 [[claim]]
 id = "test.evidence"
 rules = ["TEST.placement", "TEST.growth.justified", "TEST.duplicate-path", "TEST.subprocess-timeouts", "TEST.no-self-mocking", "TEST.no-test-hooks", "TEST.no-evasion", "TEST.tier-selectors", "TEST.failure-propagation", "TEST.t1-isolation", "TEST.user-data-guard"]
-control = ["tools/gate/testsource", "tools/gate/testrun"]
+control = ["tools/gate/testsource", "tools/gate/testrun", "tools/gate/check/shell.go"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -300,6 +300,14 @@ command = ["go", "run", "./tools/gate", "ci", "--only", "test.hooks", "--path", 
 passing = "tools/gate/testdata/canary/test-hooks/compliant"
 violating = "tools/gate/testdata/canary/test-hooks/violating"
 expect = "TEST.no-test-hooks: production code reads test-marker environment variable APP_TEST_MODE"
+rule = "TEST.no-test-hooks"
+timeout_seconds = 60
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.hooks", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-hooks/compliant"
+violating = "tools/gate/testdata/canary/test-hooks/shell-marker"
+expect = "TEST.no-test-hooks: production code reads test-marker environment variable BATS_TEST_FILENAME"
 rule = "TEST.no-test-hooks"
 timeout_seconds = 60
 

@@ -63,6 +63,7 @@ type corpus struct {
 	fixture  bool
 	unstaged map[string]bool
 	explicit []string
+	scripts  []string
 	worktree bool
 	callers  []*goFile
 }
@@ -199,9 +200,13 @@ func (c *corpus) listPaths() ([]string, error) {
 	}
 	var out []string
 	for _, p := range tracked {
-		if strings.HasSuffix(p, ".go") && !Excluded(c.set.Layout.Exclude, p) {
+		if Excluded(c.set.Layout.Exclude, p) {
+			continue
+		}
+		if strings.HasSuffix(p, ".go") {
 			out = append(out, p)
 		}
+		c.addScript(p)
 	}
 	return out, nil
 }
@@ -236,6 +241,7 @@ func (c *corpus) explicitPaths() ([]string, error) {
 			if strings.HasSuffix(fp, ".go") {
 				out = append(out, filepath.ToSlash(rel))
 			}
+			c.addScript(filepath.ToSlash(rel))
 			return rerr
 		})
 		if err != nil {
@@ -303,10 +309,22 @@ func (c *corpus) production(f *goFile) bool {
 	if f.Test || f.AST == nil {
 		return false
 	}
-	if c.set.Layout.SupportDir != "" && (f.Dir == c.set.Layout.SupportDir || strings.HasPrefix(f.Dir, c.set.Layout.SupportDir+"/")) {
+	return c.productionPath(f.Path)
+}
+
+func (c *corpus) productionPath(p string) bool {
+	dir := path.Dir(p)
+	if c.set.Layout.SupportDir != "" && (dir == c.set.Layout.SupportDir || strings.HasPrefix(dir, c.set.Layout.SupportDir+"/")) {
 		return false
 	}
-	return !inFixtures(f.Path, c.set.Layout.FixturesDir)
+	return !inFixtures(p, c.set.Layout.FixturesDir)
+}
+
+func (c *corpus) addScript(p string) {
+	switch path.Ext(p) {
+	case ".sh", ".bash", "":
+		c.scripts = append(c.scripts, p)
+	}
 }
 
 func inFixtures(p, dir string) bool {
