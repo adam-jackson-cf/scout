@@ -3,59 +3,100 @@ package testrun
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
 	"scout/tools/gate/check"
+	"scout/tools/gate/proof"
 	"scout/tools/gate/testsource"
 )
 
 const (
 	deferralRule  = "TEST.tier-selectors"
 	deferralCheck = "test.deferral"
+	reasonRule    = "a deferral reason names the job that runs the test (the word job or workflow) and either the budget it breaks (the word budget, time limit or timeout, or a duration such as 30s or 15 minutes) or the environment it needs (needs, requires or environment) and the point that lacks it (lacks, without, missing, unavailable or has no)"
 )
 
+var (
+	reasonJob     = regexp.MustCompile(`(?i)\b(job|workflow)s?\b`)
+	reasonBudget  = regexp.MustCompile(`(?i)\bbudget\b|\btime ?limit\b|\btimeout\b|\b\d+(\.\d+)?\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hours?)\b`)
+	reasonNeeds   = regexp.MustCompile(`(?i)\b(needs?|requires?|environment)\b`)
+	reasonLacking = regexp.MustCompile(`(?i)\b(lacks?|without|missing|unavailable|has no|have no)\b`)
+)
+
+type deferralApprovals struct {
+	ids   map[string]bool
+	files map[string]bool
+}
+
+func (a deferralApprovals) covers(t testsource.StaticTest) bool {
+	return a.ids[t.ID()] || a.files[t.Display]
+}
+
 func deferralFindings(r *check.Run, col *testsource.Collection) []check.Finding {
-	var out []check.Finding
-	approved := map[string]bool{}
-	for _, e := range r.Proofs.Active(deferralRule, deferralCheck) {
-		if e.Check != deferralCheck {
-			continue
-		}
-		if !e.IsTestID() {
-			out = append(out, check.Finding{File: "proofs.toml", Rule: deferralRule, Problem: fmt.Sprintf("[[exception]] %s approves deferrals by path; a deferral approval names one test", e.Path), Fix: "set path to the deferred test's ID <file>::<TestName>, one exception per test"})
-			continue
-		}
-		approved[e.Path] = true
-	}
+	approved, out := readDeferralApprovals(r)
 	deferred := map[string]bool{}
+	deferredFiles := map[string]bool{}
 	for _, t := range col.Tests {
 		tier := expectedTier(t.Constraint, col.Tiers)
 		if tier != TierT1Deferred && tier != TierT2Deferred {
 			continue
 		}
-		deferred[t.ID()] = true
-		if !approved[t.ID()] {
+		deferred[t.ID()], deferredFiles[t.Display] = true, true
+		if !approved.covers(t) {
 			out = append(out, check.Finding{File: t.Display, Rule: deferralRule, Problem: fmt.Sprintf("%s is deferred (%s) without an unexpired [[exception]] approving it", t.Name, tier),
-				Fix: fmt.Sprintf("remove the %s tag, or record the owner's approval as [[exception]] rule = %q, check = %q, path = %q, with the reason and the budget it breaks", col.Tiers.Deferred, deferralRule, deferralCheck, t.ID())})
+				Fix: fmt.Sprintf("remove the %s tag, or record the owner's approval as [[exception]] rule = %q, check = %q, path = %q (or the test file %q), with a reason: %s", col.Tiers.Deferred, deferralRule, deferralCheck, t.ID(), t.Display, reasonRule)})
 		}
 	}
-	return append(out, staleDeferrals(r, col, approved, deferred)...)
+	inScope := deferralScope(r, col)
+	out = append(out, staleDeferrals(approved.ids, deferred, inScope, "approves a deferral, but no deferred test has that ID")...)
+	return append(out, staleDeferrals(approved.files, deferredFiles, inScope, "approves the deferrals in a file, but no deferred test is in that file")...)
 }
 
-func staleDeferrals(r *check.Run, col *testsource.Collection, approved, deferred map[string]bool) []check.Finding {
-	inScope := deferralScope(r, col)
-	var ids []string
-	for id := range approved {
-		file, _, _ := strings.Cut(id, "::")
-		if !deferred[id] && inScope(file) {
-			ids = append(ids, id)
+func readDeferralApprovals(r *check.Run) (deferralApprovals, []check.Finding) {
+	approved := deferralApprovals{ids: map[string]bool{}, files: map[string]bool{}}
+	var out []check.Finding
+	for _, e := range r.Proofs.Active(deferralRule, deferralCheck) {
+		switch {
+		case e.IsTestID():
+			approved.ids[e.Path] = true
+		case exactTestFile(e.Path):
+			approved.files[e.Path] = true
+		default:
+			out = append(out, check.Finding{File: "proofs.toml", Rule: deferralRule, Problem: fmt.Sprintf("[[exception]] %s approves deferrals by a path glob or a path that is not a test file; a deferral approval names one test or one test file", e.Path), Fix: "set path to the deferred test's ID <file>::<TestName> or to its exact _test.go file, never a glob"})
+			continue
+		}
+		if !deferralReason(e) {
+			out = append(out, check.Finding{File: "proofs.toml", Rule: deferralRule, Problem: fmt.Sprintf("[[exception]] %s gives a deferral reason that names no job and no budget or missing environment", e.Path), Fix: "rewrite the reason so that " + reasonRule})
 		}
 	}
-	sort.Strings(ids)
-	out := make([]check.Finding, 0, len(ids))
-	for _, id := range ids {
-		out = append(out, check.Finding{File: "proofs.toml", Rule: deferralRule, Problem: fmt.Sprintf("[[exception]] %s approves a deferral, but no deferred test has that ID", id), Fix: "remove the exception once the deferral is lifted, or correct its path to the deferred test's <file>::<TestName>"})
+	return approved, out
+}
+
+func exactTestFile(path string) bool {
+	return strings.HasSuffix(path, "_test.go") && !strings.ContainsAny(path, "*?[")
+}
+
+func deferralReason(e proof.Exception) bool {
+	if !reasonJob.MatchString(e.Reason) {
+		return false
+	}
+	return reasonBudget.MatchString(e.Reason) || reasonNeeds.MatchString(e.Reason) && reasonLacking.MatchString(e.Reason)
+}
+
+func staleDeferrals(approved, deferred map[string]bool, inScope func(string) bool, problem string) []check.Finding {
+	var paths []string
+	for p := range approved {
+		file, _, _ := strings.Cut(p, "::")
+		if !deferred[p] && inScope(file) {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	out := make([]check.Finding, 0, len(paths))
+	for _, p := range paths {
+		out = append(out, check.Finding{File: "proofs.toml", Rule: deferralRule, Problem: fmt.Sprintf("[[exception]] %s %s", p, problem), Fix: "remove the exception once the deferral is lifted, or correct its path to the deferred test's <file>::<TestName> or its _test.go file"})
 	}
 	return out
 }
