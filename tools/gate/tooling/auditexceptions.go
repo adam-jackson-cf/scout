@@ -18,7 +18,6 @@ var (
 	noFixFields   = []string{"advisory", "package", "version", "lock", "reason", "exposure", "expires"}
 	blockedFields = []string{"blocked_by", "constraint", "constraint_source"}
 	vendoredField = "vendored_in"
-	pathFields    = []string{"path", "reason", "exposure", "expires"}
 	constraintRe  = regexp.MustCompile(`^(\S+?)(?:==|@)(\S+) requires ([A-Za-z0-9@/._-]+?)((?:[=!<>~^]=?|===)\S+)$`)
 	specPart      = regexp.MustCompile(`^(===|==|!=|~=|>=|<=|>|<|\^|~|=)?\s*(\S+)$`)
 )
@@ -35,8 +34,6 @@ func (e auditException) key() string {
 func (e auditException) blocked() bool { return e.fields["blocked_by"] != "" }
 
 func (e auditException) vendored() bool { return e.fields[vendoredField] != "" }
-
-func (e auditException) excludesPath() bool { return e.fields["path"] != "" }
 
 func (e auditException) expired(today string) bool { return e.fields["expires"] < today }
 
@@ -80,16 +77,10 @@ func validateEntry(entry map[string]any) (auditException, string) {
 	if src, ok := fields["constraint_source"]; ok && !httpsURL(src) {
 		return auditException{}, "constraint_source " + src + " is not an absolute HTTPS URL"
 	}
-	if p, ok := fields["path"]; ok && (strings.ContainsAny(p, "*?[") || strings.HasSuffix(p, "/")) {
-		return auditException{}, "path " + p + " is a glob or directory; name each fixture, vendored or frozen file exactly"
-	}
 	return auditException{fields: fields}, ""
 }
 
 func entryShape(fields map[string]string) []string {
-	if _, ok := fields["path"]; ok {
-		return pathFields
-	}
 	want := append([]string(nil), noFixFields...)
 	if _, ok := fields["blocked_by"]; ok {
 		return append(want, blockedFields...)
@@ -98,38 +89,6 @@ func entryShape(fields map[string]string) []string {
 		return append(want, vendoredField)
 	}
 	return want
-}
-
-func splitExceptions(entries []auditException) (paths, advisories []auditException) {
-	for _, e := range entries {
-		if e.excludesPath() {
-			paths = append(paths, e)
-			continue
-		}
-		advisories = append(advisories, e)
-	}
-	return paths, advisories
-}
-
-func fileExclusions(entries []auditException, files []string, today string, explicit bool) (map[string]bool, []auditFailure) {
-	present := map[string]bool{}
-	for _, f := range files {
-		present[f] = true
-	}
-	out := map[string]bool{}
-	var failures []auditFailure
-	for _, e := range entries {
-		p := e.fields["path"]
-		switch {
-		case e.expired(today):
-			failures = append(failures, auditFailure{"exception", exceptionsFile, fmt.Sprintf("entry %d (path %s): expired on %s", e.index, p, e.fields["expires"])})
-		case !present[p] && !explicit:
-			failures = append(failures, auditFailure{"exception", exceptionsFile, fmt.Sprintf("entry %d (path %s) matches no audited file; remove it", e.index, p)})
-		default:
-			out[p] = true
-		}
-	}
-	return out, failures
 }
 
 func stringFields(entry map[string]any) (map[string]string, string) {

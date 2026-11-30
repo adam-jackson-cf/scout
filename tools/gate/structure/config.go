@@ -10,11 +10,10 @@ import (
 )
 
 type Config struct {
-	ImportPackage    string            `toml:"import_package"`
-	SharedTiers      int               `toml:"shared_tiers"`
-	Tiers            [][]string        `toml:"tiers"`
-	Owners           map[string]string `toml:"owners"`
-	PrefixClusterMin int               `toml:"prefix_cluster_min"`
+	ImportPackage string            `toml:"import_package"`
+	SharedTiers   int               `toml:"shared_tiers"`
+	Tiers         [][]string        `toml:"tiers"`
+	Owners        map[string]string `toml:"owners"`
 }
 
 type SkillLayout struct {

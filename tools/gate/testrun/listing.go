@@ -19,6 +19,7 @@ const (
 	TierT1Deferred = "t1-deferred"
 	TierT2         = "t2"
 	TierT2Deferred = "t2-deferred"
+	laterPrefix    = "t3-"
 )
 
 type event struct {
@@ -36,6 +37,7 @@ type listing struct {
 	byTier   map[string]map[string]bool
 	byKey    map[string]testsource.StaticTest
 	failures []check.Finding
+	failedBy map[string][]check.Finding
 	env      []string
 }
 
@@ -52,11 +54,16 @@ func (l *listing) tagSets() map[string]string {
 		sets[t.Deferred] = t.Deferred
 		sets[t.Boundary+","+t.Deferred] = t.Boundary + "," + t.Deferred
 	}
+	for _, tag := range t.Later {
+		if used[tag] {
+			sets[tag] = tag
+		}
+	}
 	return sets
 }
 
 func buildListing(r *check.Run, col *testsource.Collection, env []string) (*listing, error) {
-	l := &listing{col: col, byTier: map[string]map[string]bool{}, byKey: map[string]testsource.StaticTest{}, env: env}
+	l := &listing{col: col, byTier: map[string]map[string]bool{}, byKey: map[string]testsource.StaticTest{}, failedBy: map[string][]check.Finding{}, env: env}
 	pkgs := map[string]bool{}
 	for _, t := range col.Tests {
 		pkgs[t.ImportPath] = true
@@ -102,6 +109,7 @@ func (l *listing) listAll(r *check.Run) (map[string]map[string]bool, error) {
 			defer mu.Unlock()
 			out[key] = ids
 			l.failures = append(l.failures, fails...)
+			l.failedBy[tags] = fails
 			if err != nil {
 				errs <- err
 			}
@@ -177,12 +185,29 @@ func parseEvents(raw []byte) []event {
 
 func (l *listing) assign(raw map[string]map[string]bool) {
 	t := l.col.Tiers
-	base, boundary := raw[""], raw[t.Boundary]
-	deferred, both := raw[t.Deferred], raw[t.Boundary+","+t.Deferred]
+	base, boundary := l.known(raw[""]), l.known(raw[t.Boundary])
+	deferred, both := l.known(raw[t.Deferred]), l.known(raw[t.Boundary+","+t.Deferred])
 	l.byTier[TierT1] = base
 	l.byTier[TierT2] = minus(boundary, base)
 	l.byTier[TierT1Deferred] = minus(deferred, base)
 	l.byTier[TierT2Deferred] = minus(minus(both, boundary), deferred)
+	for _, tag := range t.Later {
+		l.byTier[laterPrefix+tag] = minus(l.known(raw[tag]), base)
+	}
+}
+
+func (l *listing) isLater(tier string) bool {
+	return strings.HasPrefix(tier, laterPrefix) && testsource.LaterTag(strings.TrimPrefix(tier, laterPrefix), l.col.Tiers)
+}
+
+func (l *listing) known(ids map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k := range ids {
+		if _, ok := l.byKey[k]; ok {
+			out[k] = true
+		}
+	}
+	return out
 }
 
 func minus(a, b map[string]bool) map[string]bool {
@@ -206,12 +231,19 @@ func expectedTier(constraint string, t testsource.Tiers) string {
 	case t.Boundary + " && " + t.Deferred, t.Deferred + " && " + t.Boundary:
 		return TierT2Deferred
 	}
+	if testsource.LaterTag(constraint, t) {
+		return laterPrefix + constraint
+	}
 	return ""
 }
 
 func (l *listing) tierOf(key string) []string {
 	var out []string
-	for _, tier := range []string{TierT1, TierT1Deferred, TierT2, TierT2Deferred} {
+	tiers := []string{TierT1, TierT1Deferred, TierT2, TierT2Deferred}
+	for _, tag := range l.col.Tiers.Later {
+		tiers = append(tiers, laterPrefix+tag)
+	}
+	for _, tier := range tiers {
 		if l.byTier[tier][key] {
 			out = append(out, tier)
 		}

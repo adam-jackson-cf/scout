@@ -32,7 +32,7 @@ func TestConfigRequiresRootsAndEveryLimit(t *testing.T) {
 	}{
 		{"schema = 1\n", 0, "no [python_quality] table"},
 		{"[python_quality]\nclass_max_lines = 700\n", 0, "maintained_roots is empty"},
-		{"[python_quality]\nmaintained_roots = [\"src\"]\nclass_max_lines = 700\n", 0, "class_max_init_args, class_max_instance_attributes"},
+		{"[python_quality]\nmaintained_roots = [\"src\"]\nclass_max_lines = 700\n", 0, "class_max_instance_attributes"},
 		{"[python_quality]\nmaintained_roots = [\"src\"]\n", 1, "max_loop_depth"},
 		{"[python_quality]\nmaintained_roots = [\"src\"]\nfanout_max = 10\n", 2, "large_module_fanout_max, large_module_nloc"},
 	}
@@ -62,7 +62,7 @@ func TestEveryFamilyNamesItsRules(t *testing.T) {
 			seen[r] = true
 		}
 	}
-	if len(seen) != 18 {
-		t.Fatalf("rules = %d, want 18", len(seen))
+	if len(seen) != 11 {
+		t.Fatalf("rules = %d, want 11", len(seen))
 	}
 }

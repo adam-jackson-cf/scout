@@ -63,16 +63,16 @@ func syntheticSession() *session {
 	return &session{list: &listing{byKey: map[string]testsource.StaticTest{"p.TestSlowPath": st, "p.TestSkipped": other}}, realHome: "/home/u"}
 }
 
-func TestOverBudgetNamesTheSlowTestAndTheWallLimit(t *testing.T) {
+func TestOverBudgetNamesTheWallLimitAndTheSlowestTests(t *testing.T) {
 	rep := Report{Wall: 9, Suites: []Suite{{Name: "p", Cases: []Case{{Name: "TestSlowPath", Class: "p", Time: 3}, {Name: "TestSlowPath/row", Class: "p", Time: 3}}}}}
-	findings := overBudget(syntheticSession(), rep, machine{ID: "m", Wall: 5, PerTest: 1})
-	if len(findings) != 2 || findings[0].Rule != "TEST.budget.t1-time" || findings[1].Rule != "TEST.budget.per-test-time" || findings[1].File != "p/slow_test.go" {
+	findings := overBudget(syntheticSession(), rep, machine{ID: "m", Wall: 5})
+	if len(findings) != 1 || findings[0].Rule != "TEST.budget.t1-time" || !strings.Contains(findings[0].Problem, "slowest: TestSlowPath (p/slow_test.go) 3.00s") {
 		t.Fatalf("findings = %v", findings)
 	}
-	if !strings.Contains(findings[1].Fix, "never move it to another tier") {
-		t.Fatalf("fix = %q", findings[1].Fix)
+	if !strings.Contains(findings[0].Fix, "never move a test to another tier") {
+		t.Fatalf("fix = %q", findings[0].Fix)
 	}
-	if got := overBudget(syntheticSession(), Report{Wall: 1}, machine{ID: "m", Wall: 5, PerTest: 1}); len(got) != 0 {
+	if got := overBudget(syntheticSession(), Report{Wall: 1}, machine{ID: "m", Wall: 5}); len(got) != 0 {
 		t.Fatalf("within budget: %v", got)
 	}
 }

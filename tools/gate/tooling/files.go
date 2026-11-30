@@ -162,20 +162,9 @@ func explicitPath(root, p string, want selector) ([]string, error) {
 	return out, err
 }
 
-func toolsDir(root string) string {
-	if d := os.Getenv("SCOUT_TOOLS_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(root, ".tools")
-}
+func toolsDir(root string) string { return check.ToolsDir(root) }
 
-func toolPath(root, name string) (string, error) {
-	p := filepath.Join(toolsDir(root), "bin", name)
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("%s is not installed at %s; run scripts/bootstrap-tools.sh and source .tools/activate", name, p)
-	}
-	return p, nil
-}
+func toolPath(root, name string) (string, error) { return check.ToolPath(root, name) }
 
 type result struct {
 	stdout   string

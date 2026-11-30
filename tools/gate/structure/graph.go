@@ -106,32 +106,6 @@ func (g *graph) add(f string, src []byte, module string) error {
 	return nil
 }
 
-func (g *graph) tierReaders(c Config, tier int) []string {
-	set := map[string]bool{}
-	for target, rs := range g.readers {
-		if c.tierOf(target) != tier {
-			continue
-		}
-		for r := range rs {
-			if c.tierOf(r) != tier {
-				set[r] = true
-			}
-		}
-	}
-	return sortedKeys(set)
-}
-
-func (g *graph) populated(c Config, tier int) []string {
-	var out []string
-	for dir := range g.files {
-		if c.tierOf(dir) == tier {
-			out = append(out, dir)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 func sortedKeys(m map[string]bool) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
