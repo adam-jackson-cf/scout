@@ -17,6 +17,7 @@ import (
 
 	"scout/internal/areas"
 	"scout/internal/association"
+	"scout/internal/baseline"
 	"scout/internal/domain"
 	"scout/internal/guardrails"
 	"scout/internal/issues"
@@ -38,14 +39,14 @@ type BaseState struct {
 
 // DiffConfig drives one differential run on the checked-out head.
 type DiffConfig struct {
-	Config        Config
-	BaseRef       string
-	HeadRef       string // must resolve to the checked-out HEAD; default HEAD
-	OverrideActor string
-	OverrideText  string
-	// Baseline returns an imported baseline, or nil when none is present.
-	Baseline func(ctx context.Context) (*BaseState, error)
-	Log      io.Writer
+	Config         Config
+	BaseRef        string
+	HeadRef        string // must resolve to the checked-out HEAD; default HEAD
+	OverrideActor  string
+	OverrideText   string
+	BaselineRemote string
+	BaselineBranch string
+	Log            io.Writer
 	// JevKey is the Jev key, taken from the environment by the caller; only
 	// its presence is ever reported.
 	JevKey string
@@ -227,8 +228,7 @@ func (r diffRun) report() (DiffReport, error) {
 		return DiffReport{}, err
 	}
 
-	var banners []string
-	baseIssues, baseGaps, comparison, banners, err := resolveBase(r.ctx, r.cfg, root, r.rev.mergeBase, plan)
+	baseIssues, baseGaps, comparison, banners, err := r.base(plan)
 	if err != nil {
 		return DiffReport{}, err
 	}
@@ -257,7 +257,7 @@ func (r diffRun) report() (DiffReport, error) {
 	reportIssues := append(output.Issues, deltaAttributed(r.pol, deltaIssues)...)
 	ranking, decisionsHealth, err := RankingOf(r.ctx, RankingInput{
 		Issues: output.Issues, Root: root, RunID: r.head.Run.RunID, Trigger: domain.TriggerPR, Policy: r.pol.Decisions(),
-		Key: r.cfg.JevKey, Fork: r.cfg.Fork, NoEgress: r.cfg.NoEgress, Store: r.store, ReadThresholds: CommittedThresholds(root, r.rev.baseSHA),
+		Key: r.cfg.JevKey, Fork: r.cfg.Fork, NoEgress: r.cfg.NoEgress, Store: r.store, ThresholdsRef: r.rev.baseSHA,
 	})
 	if err != nil {
 		return DiffReport{}, fmt.Errorf("ranking: %w", err)
@@ -418,13 +418,9 @@ func gapsOfLanes(health []domain.LaneHealth) BaseGaps {
 // resolveBase returns the base issues and their coverage gaps: an imported
 // baseline when its digests and revision match head, else a paired scan of the
 // merge-base worktree.
-func resolveBase(ctx context.Context, cfg DiffConfig, root, mergeBase string, headPlan domain.Plan) ([]domain.Issue, BaseGaps, domain.Comparison, []string, error) {
+func resolveBase(ctx context.Context, cfg DiffConfig, imported *BaseState, mergeBase string, headPlan domain.Plan) ([]domain.Issue, BaseGaps, domain.Comparison, []string, error) {
 	var banners []string
-	if cfg.Baseline != nil {
-		imported, err := cfg.Baseline(ctx)
-		if err != nil {
-			return nil, nil, "", nil, fmt.Errorf("load baseline: %w", err)
-		}
+	if cfg.BaselineRemote != "" {
 		switch {
 		case imported == nil:
 		case imported.ToolDigest != headPlan.ToolDigest:
@@ -442,12 +438,35 @@ func resolveBase(ctx context.Context, cfg DiffConfig, root, mergeBase string, he
 	} else {
 		banners = append(banners, "no baseline remote configured; comparison recomputed")
 	}
-	baseResult, err := pairedBaseScan(ctx, cfg, root, mergeBase)
+	baseResult, err := pairedBaseScan(ctx, cfg, cfg.Config.Root, mergeBase)
 	if err != nil {
 		banners = append(banners, "no baseline available ("+err.Error()+"); nothing is classified introduced")
 		return nil, nil, domain.ComparisonNone, banners, nil
 	}
 	return baseResult.Issues, gapsOfLanes(baseResult.Lanes), domain.ComparisonRecomputed, banners, nil
+}
+
+func (r diffRun) base(plan domain.Plan) ([]domain.Issue, BaseGaps, domain.Comparison, []string, error) {
+	imported, err := importedBase(r.ctx, r.cfg)
+	if err != nil {
+		return nil, nil, "", nil, fmt.Errorf("load baseline: %w", err)
+	}
+	return resolveBase(r.ctx, r.cfg, imported, r.rev.mergeBase, plan)
+}
+
+func importedBase(ctx context.Context, cfg DiffConfig) (*BaseState, error) {
+	if cfg.BaselineRemote == "" {
+		return nil, nil
+	}
+	loaded, ok, err := baseline.LoadBase(ctx, baseline.Options{Repo: cfg.Config.Root, Remote: cfg.BaselineRemote, Branch: cfg.BaselineBranch})
+	if err != nil || !ok {
+		return nil, err
+	}
+	base := &BaseState{Issues: loaded.Issues, Revision: loaded.Revision, ToolDigest: loaded.ToolDigest, PolicyDigest: loaded.PolicyDigest, Gaps: BaseGaps{}}
+	for _, gap := range loaded.Uninspected {
+		base.Gaps[gap.Family] = "baseline family " + string(gap.Family) + " not fully inspected: " + gap.Reason
+	}
+	return base, nil
 }
 
 // pairedBaseScan scans the base commit in a temporary worktree so the user's

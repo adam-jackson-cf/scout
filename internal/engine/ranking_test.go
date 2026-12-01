@@ -5,7 +5,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -510,8 +509,8 @@ func TestThresholdsForAnotherVersionKeyAreStaleAndDisclosed(t *testing.T) {
 	"min_precision":0.8,"min_recall":0.8,"minimums_provenance":"agreed","metric":"f1","label_set":{"summary":"40/40"},"score_space":"raw","status":"ready","cost_rule":"c","assumptions":[]}]}`
 	store, issues := seed(t, threeIssues)
 	fake := newRankFake(t, map[string]float64{"src/a.go": 0.2, "src/b.go": 0.9, "src/c.go": 0.6})
-	ranking, _, err := RankingOf(context.Background(), RankingInput{Issues: issues, RunID: "run-1", Trigger: domain.TriggerPR, Policy: consent(), Key: rankKey, Store: store, Client: fake.client(),
-		ReadThresholds: func() ([]byte, error) { return []byte(body), nil }})
+	root, _ := deltaRepo(t, map[string]string{thresholds.Path: body})
+	ranking, _, err := RankingOf(context.Background(), RankingInput{Issues: issues, Root: root, RunID: "run-1", Trigger: domain.TriggerPR, Policy: consent(), Key: rankKey, Store: store, Client: fake.client(), ThresholdsRef: "HEAD"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,16 +525,17 @@ func TestThresholdsForAnotherVersionKeyAreStaleAndDisclosed(t *testing.T) {
 }
 
 func TestInvalidOrUnreadableThresholdsFallBackToTheDeterministicRankingWithoutACall(t *testing.T) {
-	for name, read := range map[string]func() ([]byte, error){
-		"invalid": func() ([]byte, error) {
-			return []byte(`{"schema":1,"decisions":[{"question_id":"triage.real_defect"}]}`), nil
+	for name, repository := range map[string]func(t *testing.T) string{
+		"invalid": func(t *testing.T) string {
+			root, _ := deltaRepo(t, map[string]string{thresholds.Path: `{"schema":1,"decisions":[{"question_id":"triage.real_defect"}]}`})
+			return root
 		},
-		"unreadable": func() ([]byte, error) { return nil, errors.New("git failed") },
+		"unreadable": func(t *testing.T) string { return t.TempDir() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, issues := seed(t, threeIssues)
 			fake := newRankFake(t, nil)
-			ranking, health, err := RankingOf(context.Background(), RankingInput{Issues: issues, RunID: "run-1", Trigger: domain.TriggerPR, Policy: consent(), Key: rankKey, Store: store, Client: fake.client(), ReadThresholds: read})
+			ranking, health, err := RankingOf(context.Background(), RankingInput{Issues: issues, RunID: "run-1", Trigger: domain.TriggerPR, Policy: consent(), Key: rankKey, Store: store, Client: fake.client(), Root: repository(t), ThresholdsRef: "HEAD"})
 			if err != nil {
 				t.Fatal(err)
 			}

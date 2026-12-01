@@ -5,7 +5,6 @@ import (
 	"flag"
 	"os"
 
-	"scout/internal/baseline"
 	"scout/internal/domain"
 	"scout/internal/engine"
 	"scout/internal/policy"
@@ -33,20 +32,7 @@ func diff(ctx context.Context, args []string) int {
 	cfg := engine.DiffConfig{
 		Config:  engine.Config{Root: flags.root, ClawpatchBinary: flags.binary, Provider: providerConfig(false)},
 		BaseRef: base, HeadRef: head, OverrideActor: actor, OverrideText: text, Log: os.Stderr, JevKey: jevKey(), Fork: fork, NoEgress: noEgress,
-	}
-	if remote != "" {
-		cfg.Baseline = func(ctx context.Context) (*engine.BaseState, error) {
-			loaded, ok, err := baseline.LoadBase(ctx, baseline.Options{Repo: flags.root, Remote: remote, Branch: branch})
-			if err != nil || !ok {
-				return nil, err
-			}
-			state := &engine.BaseState{Issues: loaded.Issues, Revision: loaded.Revision, ToolDigest: loaded.ToolDigest, PolicyDigest: loaded.PolicyDigest}
-			state.Gaps = engine.BaseGaps{}
-			for _, gap := range loaded.Uninspected {
-				state.Gaps[gap.Family] = "baseline family " + string(gap.Family) + " not fully inspected: " + gap.Reason
-			}
-			return state, nil
-		}
+		BaselineRemote: remote, BaselineBranch: branch,
 	}
 	report, err := engine.Diff(ctx, cfg)
 	if err != nil {

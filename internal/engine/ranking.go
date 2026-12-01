@@ -53,14 +53,10 @@ type RankingInput struct {
 	Client *decisions.Client
 	// Evidence returns the bounded evidence of one issue; nil reads the stored
 	// observations.
-	Evidence func(ctx context.Context, issue domain.AttributedIssue) (decisions.Evidence, error)
-	// ReadThresholds returns the repository's committed override of the
-	// decisions thresholds (thresholds.ReadCommitted at the same ref the policy
-	// came from); nil uses the embedded provisional defaults. An error is a
-	// disclosed deterministic fallback.
-	ReadThresholds func() ([]byte, error)
-	Now            func() time.Time
-	AuditFraction  float64
+	Evidence      func(ctx context.Context, issue domain.AttributedIssue) (decisions.Evidence, error)
+	ThresholdsRef string
+	Now           func() time.Time
+	AuditFraction float64
 }
 
 // DeterministicRanking is the baseline ranking with a disclosed reason, for
@@ -165,8 +161,8 @@ func rankingEligibility(in RankingInput, cfg decisions.Config) (string, bool, th
 func rankingThresholds(in RankingInput, cfg decisions.Config) (thresholds.Resolution, error) {
 	var override []byte
 	var err error
-	if in.ReadThresholds != nil {
-		override, err = in.ReadThresholds()
+	if in.ThresholdsRef != "" {
+		override, err = thresholds.ReadCommitted(in.Root, in.ThresholdsRef)
 	}
 	if err != nil {
 		return thresholds.Resolution{}, err
@@ -462,10 +458,4 @@ func secureFloat() (float64, error) {
 // optional, so this never changes the exit code.
 func ApplyDecisionsHealth(health []domain.LaneHealth, row domain.LaneHealth) []domain.LaneHealth {
 	return append(append([]domain.LaneHealth(nil), health...), row)
-}
-
-// CommittedThresholds reads the thresholds override committed at ref, the ref
-// the policy was loaded from, never the working tree.
-func CommittedThresholds(root, ref string) func() ([]byte, error) {
-	return func() ([]byte, error) { return thresholds.ReadCommitted(root, ref) }
 }

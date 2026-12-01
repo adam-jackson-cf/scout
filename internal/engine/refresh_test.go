@@ -1,3 +1,5 @@
+//go:build boundary
+
 package engine
 
 import (
@@ -6,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"scout/internal/areas"
 	"scout/internal/clawpatch"
 	"scout/internal/domain"
+	"scout/internal/policy"
 	"scout/internal/state"
 )
 
@@ -26,16 +30,16 @@ func (f *fakeMapper) Map(_ context.Context, changed bool, source clawpatch.MapSo
 }
 
 type refreshHarness struct {
-	store      *state.Store
-	mapper     *fakeMapper
-	now        time.Time
-	reconciled int
-	refresher  *Refresher
+	store     *state.Store
+	mapper    *fakeMapper
+	now       time.Time
+	refresher *Refresher
 }
 
 func newHarness(t *testing.T) *refreshHarness {
 	t.Helper()
-	store, err := state.Open(t.TempDir())
+	root, revision := deltaRepo(t, map[string]string{"src/a.py": "x = 1\n"})
+	store, err := state.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,12 +50,12 @@ func newHarness(t *testing.T) *refreshHarness {
 	})
 	h := &refreshHarness{
 		store:  store,
-		mapper: &fakeMapper{result: clawpatch.MapResult{Status: clawpatch.MapMapped, Source: clawpatch.MapSourceAgent, Features: []domain.Feature{{FeatureID: "agent-1", Source: "agent-mapper"}}}},
+		mapper: &fakeMapper{result: clawpatch.MapResult{Status: clawpatch.MapMapped, Source: clawpatch.MapSourceAgent, Features: []domain.Feature{{FeatureID: "agent-1", Source: areas.AgentSource, OwnedFiles: []domain.FeatureFileRef{{Path: "src/a.py"}}}}}},
 		now:    time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC),
 	}
 	h.refresher = &Refresher{
 		Store: h.store, Mapper: h.mapper, Now: func() time.Time { return h.now },
-		Reconcile: func(context.Context, clawpatch.MapResult) error { h.reconciled++; return nil },
+		Areas: AreaSnapshot{Root: root, Revision: revision, MatchJaccard: policy.DefaultMapping().AreasMatchJaccard},
 	}
 	return h
 }
@@ -74,6 +78,15 @@ func (h *refreshHarness) refreshRecord(t *testing.T) state.MappingRefresh {
 	return record
 }
 
+func (h *refreshHarness) areaCount(t *testing.T) int {
+	t.Helper()
+	list, err := h.store.ListAreas(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(list)
+}
+
 func pushRun() RefreshRun {
 	return RefreshRun{Event: domain.TriggerPush, DefaultBranch: true}
 }
@@ -88,7 +101,7 @@ func onboarded(t *testing.T, h *refreshHarness) {
 
 func TestOnboardingRefreshesOnce(t *testing.T) {
 	h := newHarness(t)
-	if out := h.run(t, pushRun()); out.Status != RefreshDone || h.mapper.calls != 1 || h.reconciled != 1 {
+	if out := h.run(t, pushRun()); out.Status != RefreshDone || h.mapper.calls != 1 || out.Areas == nil || h.areaCount(t) != 1 {
 		t.Fatalf("onboarding: %+v calls=%d", out, h.mapper.calls)
 	}
 	for _, run := range []RefreshRun{pushRun(), {Event: domain.TriggerNightly}} {
@@ -136,7 +149,7 @@ func TestNoModelCLIKeepsOnboardingOpen(t *testing.T) {
 	h := newHarness(t)
 	h.mapper.result = clawpatch.MapResult{Status: clawpatch.MapSkipped, Source: clawpatch.MapSourceAgent, Reason: clawpatch.SkippedNoModelCLI}
 	out := h.run(t, RefreshRun{Event: domain.TriggerNightly})
-	if out.Status != RefreshSkipped || out.Reason != "skipped (no model CLI)" || h.refreshRecord(t).LastAgentRefreshAt != nil || h.reconciled != 0 {
+	if out.Status != RefreshSkipped || out.Reason != "skipped (no model CLI)" || h.refreshRecord(t).LastAgentRefreshAt != nil || out.Areas != nil || h.areaCount(t) != 0 {
 		t.Fatalf("skip: %+v record=%+v", out, h.refreshRecord(t))
 	}
 }
@@ -149,7 +162,7 @@ func TestAgentFailureKeepsHeuristicAndOnboardingOpen(t *testing.T) {
 		h := newHarness(t)
 		h.mapper.result = result
 		out := h.run(t, RefreshRun{Event: domain.TriggerNightly})
-		if out.Status != RefreshIncomplete || !out.ExplorationIncomplete || h.refreshRecord(t).LastAgentRefreshAt != nil || h.reconciled != 0 {
+		if out.Status != RefreshIncomplete || !out.ExplorationIncomplete || h.refreshRecord(t).LastAgentRefreshAt != nil || out.Areas != nil || h.areaCount(t) != 0 {
 			t.Fatalf("%s: %+v", name, out)
 		}
 	}
@@ -174,7 +187,7 @@ func TestForceRefreshesOnceEvenWhenOnboarded(t *testing.T) {
 	h := newHarness(t)
 	onboarded(t, h)
 	out := h.run(t, RefreshRun{Force: true})
-	if out.Status != RefreshDone || h.mapper.calls != 1 || h.reconciled != 1 {
+	if out.Status != RefreshDone || h.mapper.calls != 1 || out.Areas == nil || h.areaCount(t) != 1 {
 		t.Fatalf("force: %+v", out)
 	}
 	if h.run(t, RefreshRun{Force: true}); h.mapper.calls != 2 {
