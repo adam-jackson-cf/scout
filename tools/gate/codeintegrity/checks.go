@@ -182,9 +182,9 @@ func collectComments(f repofile.File, rep pyReport, lang language, sx syntax) ([
 
 func commentFindings(f repofile.File, comments []comment, lang language) []check.Finding {
 	var out []check.Finding
-	output := exampleOutputLines(f.Path, lang, comments)
-	for i, c := range comments {
-		if isDirective(c, lang) || output[i] {
+	output := exampleOutputLines(f.Path, lang, f.Data)
+	for _, c := range comments {
+		if isDirective(c, lang) || output[c.Line] {
 			continue
 		}
 		if f.RemovedEndsWith(strings.TrimSpace(c.Raw)) {

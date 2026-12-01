@@ -50,22 +50,3 @@ func isBodyDirective(body string) bool {
 	}
 	return vimModeline.MatchString(body)
 }
-
-func exampleOutputLines(name string, lang language, comments []comment) map[int]bool {
-	kept := map[int]bool{}
-	if lang != goSource || !strings.HasSuffix(name, "_test.go") {
-		return kept
-	}
-	inOutput := false
-	for i, c := range comments {
-		lineComment := strings.HasPrefix(c.Raw, "//")
-		switch {
-		case lineComment && exampleOutput.MatchString(c.Body):
-			inOutput = true
-		case !lineComment || i == 0 || c.Line != comments[i-1].EndLine+1:
-			inOutput = false
-		}
-		kept[i] = inOutput
-	}
-	return kept
-}

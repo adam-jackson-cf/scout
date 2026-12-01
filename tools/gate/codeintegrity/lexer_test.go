@@ -149,20 +149,33 @@ func TestDirectivesKeepToolCommentsOnly(t *testing.T) {
 	}
 }
 
-func TestExampleOutputLinesPassOnlyInGoTestFiles(t *testing.T) {
-	src := "package p\n\nfunc ExampleTotal() {\n\tfmt.Println(1)\n\tfmt.Println(2)\n\t// Output:\n\t// 1\n\t// 2\n}\n\nfunc ExampleSet() {\n\t// Unordered output: a\n}\n\n// a later note\n"
+func exampleFindings(t *testing.T, path, src string) []int {
+	t.Helper()
 	comments, err := goComments([]byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := repofile.File{Path: "p/p_test.go"}
-	got := commentFindings(f, comments, goSource)
-	if len(got) != 1 || got[0].Line != 15 {
+	var lines []int
+	for _, f := range commentFindings(repofile.File{Path: path, Data: []byte(src)}, comments, goSource) {
+		lines = append(lines, f.Line)
+	}
+	return lines
+}
+
+func TestExampleOutputPassesOnlyInsideGoExampleFunctions(t *testing.T) {
+	src := "package p\n\nfunc ExampleTotal() {\n\tfmt.Println(1)\n\tfmt.Println(2)\n\t// Output:\n\t// 1\n\t// 2\n}\n\nfunc ExampleSet() {\n\t// Unordered output: a\n}\n\n// a later note\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{15}) {
 		t.Fatalf("in a test file want only the later note, got %v", got)
 	}
-	f.Path = "p/p.go"
-	if got := commentFindings(f, comments, goSource); len(got) != 5 {
+	if got := exampleFindings(t, "p/p.go", src); len(got) != 5 {
 		t.Fatalf("outside test files every comment is added, got %v", got)
+	}
+}
+
+func TestOutputCommentsOutsideExamplesAreReported(t *testing.T) {
+	src := "package p\n\n// Output:\n// 1\n\nfunc TestTotal(t *testing.T) {\n\tt.Log(1)\n\t// Output:\n\t// 1\n}\n\nfunc ExampleTotal() {\n\t// Output: 1\n\tfmt.Println(1)\n\t// a note\n}\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{3, 4, 8, 9, 13, 15}) {
+		t.Fatalf("got %v", got)
 	}
 }
 

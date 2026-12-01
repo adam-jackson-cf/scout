@@ -2,6 +2,8 @@ package codeintegrity
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
 	"go/scanner"
 	"go/token"
 	"strings"
@@ -47,5 +49,45 @@ func goParseFailure(f repofile.File, err error, rule string) *check.Finding {
 		File: f.Path, Line: 1, Rule: rule,
 		Problem: "cannot parse Go source: " + err.Error(),
 		Fix:     "fix the Go syntax error so the file parses",
+	}
+}
+
+func exampleOutputLines(name string, lang language, src []byte) map[int]bool {
+	lines := map[int]bool{}
+	if lang != goSource || !strings.HasSuffix(name, "_test.go") {
+		return lines
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return lines
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if ok && fn.Recv == nil && fn.Body != nil && strings.HasPrefix(fn.Name.Name, "Example") {
+			markExampleOutput(fset, lastBodyComment(file.Comments, fn.Body), lines)
+		}
+	}
+	return lines
+}
+
+func lastBodyComment(groups []*ast.CommentGroup, body *ast.BlockStmt) *ast.CommentGroup {
+	var last *ast.CommentGroup
+	for _, g := range groups {
+		if g.Pos() > body.Lbrace && g.End() < body.Rbrace {
+			last = g
+		}
+	}
+	return last
+}
+
+func markExampleOutput(fset *token.FileSet, group *ast.CommentGroup, lines map[int]bool) {
+	if group == nil || !strings.HasPrefix(group.List[0].Text, "//") || !exampleOutput.MatchString(group.Text()) {
+		return
+	}
+	for _, c := range group.List {
+		for l := fset.Position(c.Pos()).Line; l <= fset.Position(c.End()).Line; l++ {
+			lines[l] = true
+		}
 	}
 }
