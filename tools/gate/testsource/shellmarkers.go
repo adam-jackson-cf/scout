@@ -53,22 +53,79 @@ type shellMarker struct {
 	name string
 }
 
+type shellAssignment struct {
+	name string
+	end  int
+}
+
 func shellMarkerReads(src []byte) []shellMarker {
 	code := shellCode(src)
-	assigned := map[string]bool{}
-	for _, re := range shellAssign {
-		for _, m := range re.FindAllSubmatch(code, -1) {
-			assigned[string(m[1])] = true
-		}
-	}
+	assignments := shellAssignments(code)
 	var out []shellMarker
 	for _, m := range shellRead.FindAllSubmatchIndex(code, -1) {
 		name := string(code[m[2]:m[3]])
-		if testEnvName.MatchString(name) && !assigned[name] {
+		if testEnvName.MatchString(name) && !assignedBefore(assignments, name, m[0]) {
 			out = append(out, shellMarker{line: bytes.Count(code[:m[0]], []byte("\n")) + 1, name: name})
 		}
 	}
 	return out
+}
+
+func shellAssignments(code []byte) []shellAssignment {
+	var out []shellAssignment
+	for i, re := range shellAssign {
+		for _, m := range re.FindAllSubmatchIndex(code, -1) {
+			end := m[1]
+			if i == 0 {
+				end = assignmentEnd(code, m[1])
+			}
+			out = append(out, shellAssignment{name: string(code[m[2]:m[3]]), end: end})
+		}
+	}
+	return out
+}
+
+func assignedBefore(assignments []shellAssignment, name string, at int) bool {
+	for _, a := range assignments {
+		if a.name == name && a.end <= at {
+			return true
+		}
+	}
+	return false
+}
+
+type wordScan struct {
+	depth int
+	quote byte
+}
+
+func assignmentEnd(code []byte, i int) int {
+	var w wordScan
+	for ; i < len(code); i++ {
+		if w.ends(code[i]) {
+			return i
+		}
+	}
+	return len(code)
+}
+
+func (w *wordScan) ends(c byte) bool {
+	switch {
+	case w.quote != 0:
+		if c == w.quote {
+			w.quote = 0
+		}
+	case c == '"' || c == '\'':
+		w.quote = c
+	case c == '(' || c == '{':
+		w.depth++
+	case c == ')' || c == '}':
+		w.depth--
+		return w.depth < 0
+	default:
+		return w.depth == 0 && bytes.IndexByte([]byte(" \t\n;&|"), c) >= 0
+	}
+	return false
 }
 
 type shellLexer struct {
