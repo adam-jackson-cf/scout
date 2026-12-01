@@ -9,7 +9,7 @@ func Checks() []check.Check {
 		{Name: "test.duplicates", Rules: []string{"TEST.duplicate-path"}, Run: runDuplicates},
 		{Name: "test.subprocess-timeouts", Rules: []string{"TEST.subprocess-timeouts"}, Run: runSubprocessTimeouts},
 		{Name: "test.self-mocking", Rules: []string{"TEST.no-self-mocking"}, Run: runSelfMocking},
-		{Name: "test.hooks", Rules: []string{"TEST.no-test-hooks"}, Run: runTestHooks},
+		{Name: "test.hooks", Rules: []string{"TEST.no-test-hooks"}, Run: runHooks},
 		{Name: evasionCheck, Rules: []string{"TEST.no-evasion"}, Run: runEvasion},
 	}
 }

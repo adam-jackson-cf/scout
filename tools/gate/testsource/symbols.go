@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"sort"
+	"strings"
 
 	"scout/tools/gate/check"
 )
@@ -22,13 +23,14 @@ type refCounts struct {
 	qualeds  map[string]int
 	selector map[string]int
 	keyed    map[string]int
+	member   map[string]int
 }
 
 func newRefCounts() refCounts {
-	return refCounts{local: map[string]int{}, qualeds: map[string]int{}, selector: map[string]int{}, keyed: map[string]int{}}
+	return refCounts{local: map[string]int{}, qualeds: map[string]int{}, selector: map[string]int{}, keyed: map[string]int{}, member: map[string]int{}}
 }
 
-func testOnlySymbols(c *corpus) []check.Finding {
+func symbolsUsedOnlyByTests(c *corpus) []check.Finding {
 	declared, declPos := productionSymbols(c)
 	interfaceMethodNames := ownedMethodNames(c)
 	prod, tests := references(c, declPos)
@@ -85,15 +87,30 @@ func references(c *corpus, declPos map[token.Pos]bool) (refCounts, refCounts) {
 }
 
 func usedOnlyByTests(c *corpus, s symbol, prod, tests refCounts) bool {
-	key := c.importPath(s.file.Dir) + "." + s.name
+	if c.exportedAPI(s) {
+		return false
+	}
 	if s.method {
 		return prod.selector[s.name] == 0 && tests.selector[s.name] > 0
 	}
 	if s.kind == "field" {
-		return prod.keyed[s.name] == 0 && tests.keyed[s.name] > 0
+		return prod.keyed[s.name]+prod.member[s.name] == 0 && tests.keyed[s.name]+tests.member[s.name] > 0
 	}
+	key := c.importPath(s.file.Dir) + "." + s.name
 	local := s.file.Dir + "." + s.name
 	return prod.local[local]+prod.qualeds[key] == 0 && tests.local[local]+tests.qualeds[key] > 0
+}
+
+func (c *corpus) exportedAPI(s symbol) bool {
+	if !ast.IsExported(s.name) || s.file.AST.Name.Name == "main" {
+		return false
+	}
+	for _, seg := range strings.Split(c.importPath(s.file.Dir), "/") {
+		if seg == "internal" {
+			return false
+		}
+	}
+	return true
 }
 
 func productionSymbols(c *corpus) ([]symbol, map[token.Pos]bool) {
@@ -171,6 +188,8 @@ func countRefs(c *corpus, f *goFile, rc refCounts, decl map[token.Pos]bool) {
 			rc.selector[n.Sel.Name]++
 			if id, ok := n.X.(*ast.Ident); ok && imports[id.Name] != "" {
 				rc.qualeds[imports[id.Name]+"."+n.Sel.Name]++
+			} else {
+				rc.member[n.Sel.Name]++
 			}
 		case *ast.KeyValueExpr:
 			if id, ok := n.Key.(*ast.Ident); ok {

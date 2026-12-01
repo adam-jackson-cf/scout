@@ -2,14 +2,9 @@ package stamp
 
 import "time"
 
-type Options struct {
-	Now func() time.Time
-}
-
-func Year(o Options) int {
-	now := time.Now
-	if o.Now != nil {
-		now = o.Now
+func Year(nowForTest func() time.Time) int {
+	if nowForTest != nil {
+		return nowForTest().Year()
 	}
-	return now().Year()
+	return time.Now().Year()
 }

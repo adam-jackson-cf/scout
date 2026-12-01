@@ -6,4 +6,4 @@ import (
 	"canary/stamp"
 )
 
-func main() { fmt.Println(stamp.Year(stamp.Options{})) }
+func main() { fmt.Println(stamp.Year(nil)) }
