@@ -13,13 +13,13 @@ var BannedWords = map[string]bool{
 
 var CataloguePlurals = map[string]bool{
 	"agents": true, "assets": true, "commands": true, "docs": true, "experiments": true, "extensions": true,
-	"fixtures": true, "problems": true, "references": true, "rules": true, "scripts": true, "skills": true,
+	"fixtures": true, "goldens": true, "problems": true, "references": true, "rules": true, "scripts": true, "skills": true,
 	"stages": true, "templates": true, "tests": true, "tools": true, "workflows": true,
 }
 
 var FixedFolders = map[string]bool{
-	"internal": true, "cmd": true, "testdata": true, "vendor": true, "__pycache__": true,
-	".devcontainer": true, ".github": true, ".git": true, "__tests__": true, "node_modules": true,
+	"internal": true, "cmd": true, "testdata": true, "golden": true, "goldens": true, "__snapshots__": true, "vendor": true,
+	"__pycache__": true, ".devcontainer": true, ".github": true, ".git": true, "__tests__": true, "node_modules": true,
 }
 
 var fixedFiles = []string{

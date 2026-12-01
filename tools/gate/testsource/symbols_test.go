@@ -41,6 +41,8 @@ func TestExcludedCallerSkipsTestsAndFixtures(t *testing.T) {
 		"evaluation/replay.go":             true,
 		"evaluation/replay_test.go":        false,
 		"evaluation/x/testdata/fixture.go": false,
+		"evaluation/x/goldens/fixture.go":  false,
+		"evaluation/__snapshots__/view.go": false,
 		"internal/eval/corpus.go":          false,
 		"evaluation/notes.md":              false,
 	} {

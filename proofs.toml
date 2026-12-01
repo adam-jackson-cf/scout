@@ -112,6 +112,14 @@ expect = "NAME.test-files"
 rule = "NAME.test-files"
 timeout_seconds = 120
 
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "naming", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/naming/compliant"
+violating = "tools/gate/testdata/canary/naming/check-prefix"
+expect = 'NAME.conventions: checker file "check-imports.py" starts with a check prefix'
+rule = "NAME.conventions"
+timeout_seconds = 120
+
 [[claim]]
 id = "gate.skill"
 rules = ["SKILL.metadata"]
@@ -1101,6 +1109,7 @@ adapter_interfaces = [
 [layout]
 exclude = ["evaluation/**", "third_party/**", ".tools/**", "tools/gate/testdata/**", "tools/validate_rule_coverage.py"]
 canary_dir = "tools/gate/testdata/canary"
+checks_home = "tools/gate"
 support_dir = "internal/state/statetest"
 fixtures_dir = "testdata"
 
