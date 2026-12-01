@@ -221,7 +221,7 @@ func (r rankingRun) jev(ctx context.Context) (rankingResult, error) {
 	}
 	client := r.in.Client
 	if client == nil {
-		client = &decisions.Client{Endpoint: r.cfg.Endpoint, Key: r.in.Key}
+		client = &decisions.Client{Key: r.in.Key}
 	}
 	var sink decisions.Sink
 	if r.store != nil {

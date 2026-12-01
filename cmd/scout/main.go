@@ -296,6 +296,7 @@ func assessInputs(flags *commonFlags, opts *assessFlags) (engine.Config, policy.
 	if err != nil {
 		return engine.Config{}, policy.Policy{}, engine.Options{}, err
 	}
+	measureOpts.HistoryBots = pol.HistoryBots
 	return cfg, pol, engine.Options{Scope: scope, ForceFull: opts.full, Exclusions: opts.excludes, Trigger: trigger, Measures: measureOpts, Association: &associationOpts}, nil
 }
 

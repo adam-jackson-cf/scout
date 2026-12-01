@@ -18,8 +18,9 @@ type MeasuresOptions struct {
 	// Only, when non-nil, restricts measurement to these repository-relative
 	// paths (pull requests measure the changed files); nil measures the whole
 	// inventory.
-	Only  []string
-	Tools measures.Tools
+	Only        []string
+	Tools       measures.Tools
+	HistoryBots []string
 	// History also computes the REQ-112–REQ-120 exposure and interest measures over the
 	// repository's commit history (push and nightly runs).
 	History bool
@@ -143,7 +144,7 @@ func runHistoryLane(ctx context.Context, in historyLaneInput) domain.LaneHealth 
 	opts := history.Options{
 		Scopes: scopes, Eligible: measures.IsProductionSource,
 		Snapshot: measures.SnapshotKey(current.Snapshot), Salt: current.Snapshot.RepositoryID,
-		Files: metrics, ToolInfo: history.GitVersion(ctx),
+		Files: metrics, ToolInfo: history.GitVersion(ctx), Bots: options.Measures.HistoryBots,
 	}
 	var prNote string
 	opts.PRs, opts.PRSource, prNote = loadPRMetadata(ctx, store, options.Measures.PRMetadata, opts.Snapshot)
