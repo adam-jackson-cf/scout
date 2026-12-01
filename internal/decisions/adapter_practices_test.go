@@ -5,7 +5,6 @@ package decisions
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -44,19 +43,20 @@ func answersFor(w http.ResponseWriter, model string, body map[string]any, p floa
 func TestIndependentQuestionsFanOutInOneRequestWithOneBilledUsage(t *testing.T) {
 	f := newFake(t, func(_ int, body map[string]any, w http.ResponseWriter) { answersFor(w, testModel, body, 0.6, 0.0002) })
 	c := client(f)
-	sink := &memorySink{}
+	sink := tempStore(t)
 	u := unit("a", 1)
 	u.Questions = []Question{noul("rubric.one"), noul("rubric.two"), noul("rubric.three")}
 	out := Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "r", Units: []Unit{u}, Sink: sink})
-	if f.count() != 1 || out.Annotated != 1 || len(sink.rows) != 3 {
-		t.Fatalf("requests %d outcome %+v rows %d: want one request, three rows", f.count(), out, len(sink.rows))
+	rows := storedAnnotations(t, sink, u)
+	if f.count() != 1 || out.Annotated != 1 || len(rows) != 3 {
+		t.Fatalf("requests %d outcome %+v rows %d: want one request, three rows", f.count(), out, len(rows))
 	}
 	for _, key := range []string{`"q1"`, `"q2"`, `"q3"`} {
 		if !strings.Contains(f.bodies[0], key) {
 			t.Fatalf("request lacks %s: %s", key, f.bodies[0])
 		}
 	}
-	assertOneBilledUsageRow(t, sink.rows)
+	assertOneBilledUsageRow(t, rows)
 	if out.CostUSD != 0.0002 || out.Results[0].CostUSD != 0.0002 {
 		t.Fatalf("cost %v / %v counted per call, not per question", out.CostUSD, out.Results[0].CostUSD)
 	}
@@ -160,10 +160,10 @@ func TestLatencyIsMeasuredEndToEndAndStoredOnTheFirstRowOnly(t *testing.T) {
 	c.Now = func() time.Time { ticks += 40 * time.Millisecond; return time.Unix(0, 0).Add(ticks) }
 	u := unit("a", 1)
 	u.Questions = []Question{noul("one"), noul("two")}
-	sink := &memorySink{}
+	sink := tempStore(t)
 	Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "r", Units: []Unit{u}, Sink: sink})
-	if len(sink.rows) != 2 || sink.rows[0].LatencyMS != 40 || sink.rows[1].LatencyMS != 0 {
-		t.Fatalf("rows %+v", sink.rows)
+	if rows := storedAnnotations(t, sink, u); len(rows) != 2 || rows[0].LatencyMS != 40 || rows[1].LatencyMS != 0 {
+		t.Fatalf("rows %+v", rows)
 	}
 }
 
@@ -172,9 +172,9 @@ func TestAFailedPersistenceRecordsNothingAndFailsTheUnit(t *testing.T) {
 	c := client(f)
 	u := unit("a", 1)
 	u.Questions = []Question{noul("one"), noul("two")}
-	sink := &memorySink{fail: errors.New("disk full")}
+	sink := readOnlyStore(t)
 	out := Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "r", Units: []Unit{u}, Sink: sink})
-	if out.Failed != 1 || out.Annotated != 0 || len(out.Results[0].Annotations) != 0 || len(sink.rows) != 0 {
-		t.Fatalf("outcome %+v rows %d", out, len(sink.rows))
+	if rows := storedAnnotations(t, sink, u); out.Failed != 1 || out.Annotated != 0 || len(out.Results[0].Annotations) != 0 || len(rows) != 0 {
+		t.Fatalf("outcome %+v rows %d", out, len(rows))
 	}
 }

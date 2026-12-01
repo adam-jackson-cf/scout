@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,8 @@ import (
 	"time"
 
 	"scout/internal/domain"
+	"scout/internal/state"
+	"scout/internal/state/statetest"
 )
 
 // fake is an httptest stand-in for OpenRouter's alpha/decisions route.
@@ -95,25 +98,44 @@ func RubricKey(path string, startLine int) string {
 	return fmt.Sprintf("%s\x00%010d", path, startLine)
 }
 
-type memorySink struct {
-	mu   sync.Mutex
-	rows []domain.Annotation
-	fail error
+func storedAnnotations(t *testing.T, store *state.Store, units ...Unit) []domain.Annotation {
+	t.Helper()
+	var out []domain.Annotation
+	for _, u := range units {
+		rows, err := statetest.Annotations(context.Background(), store, u.IssueID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		order := make(map[string]int, len(u.Questions))
+		for i, q := range u.Questions {
+			order[q.ID] = i
+		}
+		sort.SliceStable(rows, func(i, j int) bool { return order[rows[i].QuestionID] < order[rows[j].QuestionID] })
+		out = append(out, rows...)
+	}
+	return out
 }
 
-func (m *memorySink) RecordAnnotations(_ context.Context, annotations []domain.Annotation) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.fail != nil {
-		return m.fail
+func readOnlyStore(t *testing.T) *state.Store {
+	t.Helper()
+	root := t.TempDir()
+	writable, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, a := range annotations {
-		if err := a.Validate(); err != nil {
-			return err
+	if err := writable.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := state.OpenExistingReadOnly(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
 		}
-	}
-	m.rows = append(m.rows, annotations...)
-	return nil
+	})
+	return store
 }
 
 func TestChoicePermutationIsSeededByUnitAndStoredNotKeyed(t *testing.T) {
@@ -204,10 +226,11 @@ func TestResolvedModelMismatchIsDiscardedAndIncomplete(t *testing.T) {
 		answer(w, model, 0.9)
 	})
 	c := client(f)
-	sink := &memorySink{}
-	out := Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "run-1", Units: []Unit{unit("a", 2), unit("b", 1)}, Sink: sink})
-	if out.Annotated != 1 || out.Incomplete != 1 || len(sink.rows) != 1 || sink.rows[0].IssueID != "a" {
-		t.Fatalf("outcome %+v annotations %d", out, len(sink.rows))
+	sink := tempStore(t)
+	units := []Unit{unit("a", 2), unit("b", 1)}
+	out := Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "run-1", Units: units, Sink: sink})
+	if rows := storedAnnotations(t, sink, units...); out.Annotated != 1 || out.Incomplete != 1 || len(rows) != 1 || rows[0].IssueID != "a" {
+		t.Fatalf("outcome %+v annotations %d", out, len(rows))
 	}
 	assertMismatchDisclosed(t, out)
 	// When every call is mismatched the lane has failed, never ran.
@@ -343,9 +366,10 @@ func assertFailedReplyLeavesNoAnnotation(t *testing.T, respond func(http.Respons
 	t.Helper()
 	f := newFake(t, func(_ int, _ map[string]any, w http.ResponseWriter) { respond(w) })
 	c := client(f)
-	sink := &memorySink{}
-	out := Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "r", Units: []Unit{unit("a", 1)}, Sink: sink})
-	if out.Failed != 1 || len(sink.rows) != 0 || len(out.Results[0].Annotations) != 0 {
+	sink := tempStore(t)
+	u := unit("a", 1)
+	out := Run(context.Background(), RunInput{Config: testConfig(), Client: c, RunID: "r", Units: []Unit{u}, Sink: sink})
+	if out.Failed != 1 || len(storedAnnotations(t, sink, u)) != 0 || len(out.Results[0].Annotations) != 0 {
 		t.Fatalf("outcome %+v", out)
 	}
 	if mode, text := out.Disclosure(out.Results[0]); mode != domain.RankingModeDeterministic || !strings.HasPrefix(text, "deterministic (") {

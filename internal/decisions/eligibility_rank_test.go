@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"scout/internal/domain"
+	"scout/internal/state"
 )
 
 const (
@@ -178,22 +179,18 @@ func TestRankFormulaVersionAndOrdinalReranking(t *testing.T) {
 	}
 }
 
-type memoryAudit struct {
-	rows map[string]domain.AuditDraw
-}
-
-func (m *memoryAudit) AuditDraw(_ context.Context, issue, formula, sampler string) (domain.AuditDraw, bool, error) {
-	d, ok := m.rows[issue+formula+sampler]
-	return d, ok, nil
-}
-
-func (m *memoryAudit) RecordAuditDraw(_ context.Context, d domain.AuditDraw) (domain.AuditDraw, error) {
-	key := d.IssueID + d.FormulaVersion + d.SamplerVersion
-	if existing, ok := m.rows[key]; ok {
-		return existing, nil
+func tempStore(t *testing.T) *state.Store {
+	t.Helper()
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	m.rows[key] = d
-	return d, nil
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return store
 }
 
 func TestAuditDrawStoresInclusionProbabilityAndSamplerVersion(t *testing.T) {
@@ -207,7 +204,7 @@ func TestAuditDrawStoresInclusionProbabilityAndSamplerVersion(t *testing.T) {
 	}
 	assertAuditStrata(t, assigned)
 
-	store := &memoryAudit{rows: map[string]domain.AuditDraw{}}
+	store := tempStore(t)
 	assertFirstDrawsRecordProbability(t, store, units, assigned)
 	assertStoredDrawsAreKept(t, store, units, assigned)
 }
