@@ -13,8 +13,8 @@ import (
 func TestResolveBaseUsesImportedBaselineOnlyWhenDigestsAndRevisionMatch(t *testing.T) {
 	plan := domain.Plan{ToolDigest: "tool", PolicyDigest: "policy"}
 	imported := &BaseState{Issues: []domain.Issue{issue("b", "ruff:E1", "a.py", "f", domain.IssueOpen)}, Revision: "mb", ToolDigest: "tool", PolicyDigest: "policy", Gaps: BaseGaps{}}
-	cfg := DiffConfig{Baseline: func(context.Context) (*BaseState, error) { return imported, nil }}
-	got, _, comparison, banners, err := resolveBase(context.Background(), cfg, t.TempDir(), "mb", plan)
+	cfg := DiffConfig{Config: Config{Root: t.TempDir()}, BaselineRemote: "origin"}
+	got, _, comparison, banners, err := resolveBase(context.Background(), cfg, imported, "mb", plan)
 	if err != nil || comparison != domain.ComparisonBaseline || len(got) != 1 || len(banners) != 0 {
 		t.Fatalf("matching baseline: %v %v %v %v", got, comparison, banners, err)
 	}
@@ -27,8 +27,7 @@ func TestResolveBaseUsesImportedBaselineOnlyWhenDigestsAndRevisionMatch(t *testi
 	} {
 		changed := *imported
 		mutate(&changed)
-		cfg.Baseline = func(context.Context) (*BaseState, error) { return &changed, nil }
-		_, _, comparison, banners, err := resolveBase(context.Background(), cfg, t.TempDir(), "mb", plan)
+		_, _, comparison, banners, err := resolveBase(context.Background(), cfg, &changed, "mb", plan)
 		if err != nil || comparison != domain.ComparisonNone || len(banners) == 0 {
 			t.Fatalf("%s mismatch: %v %v %v", name, comparison, banners, err)
 		}

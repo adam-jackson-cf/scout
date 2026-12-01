@@ -5,7 +5,6 @@ package baseline
 import (
 	"context"
 	"os/exec"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -61,31 +60,9 @@ func p06Ledger() domain.ShadowLedger {
 	return domain.ShadowLedger{Facts: pub.Facts, Events: pub.Events, Links: pub.Links, Frontiers: pub.Frontiers, Publications: []domain.ShadowPublication{pub}}
 }
 
-// Call through the real exported signature, accepting either the pre-cutover
-// Tree argument or the frozen Parent argument. This keeps the compatibility
-// defect behavioural-red today without a local stand-in for baseline.Parent.
 func p06Publish(t *testing.T, ctx context.Context, o Options, apply func(Tree) (Tree, error)) (Result, error) {
 	t.Helper()
-	fn := reflect.ValueOf(Publish)
-	ct := fn.Type().In(2)
-	cb := reflect.MakeFunc(ct, func(args []reflect.Value) []reflect.Value {
-		v := args[0]
-		if v.Kind() == reflect.Struct {
-			v = v.FieldByName("Tree")
-		}
-		next, err := apply(v.Interface().(Tree))
-		ev := reflect.Zero(ct.Out(1))
-		if err != nil {
-			ev = reflect.ValueOf(err)
-		}
-		return []reflect.Value{reflect.ValueOf(next), ev}
-	})
-	out := fn.Call([]reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(o), cb})
-	r := out[0].Interface().(Result)
-	if out[1].IsNil() {
-		return r, nil
-	}
-	return r, out[1].Interface().(error)
+	return Publish(ctx, o, func(parent Parent) (Tree, error) { return apply(parent.Tree) })
 }
 func p06PushUnchecked(t *testing.T, ctx context.Context, o Options, tree Tree, parent string) string {
 	t.Helper()

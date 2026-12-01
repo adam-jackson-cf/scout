@@ -26,7 +26,7 @@ func headPolicy(root string) (policy.Policy, error) {
 func rankAssessment(ctx context.Context, flags *commonFlags, pol policy.Policy, result engine.Result, verdict engine.GateOutput) (engine.Ranking, []domain.LaneHealth, error) {
 	ranking, health, err := engine.RankingOf(ctx, engine.RankingInput{
 		Issues: verdict.Issues, Root: flags.root, RunID: result.Run.RunID, Trigger: domain.TriggerPush,
-		Policy: pol.Decisions(), Key: jevKey(), ReadThresholds: engine.CommittedThresholds(flags.root, "HEAD"),
+		Policy: pol.Decisions(), Key: jevKey(), ThresholdsRef: "HEAD",
 	})
 	if err != nil {
 		return engine.Ranking{}, nil, err

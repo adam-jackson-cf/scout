@@ -30,7 +30,6 @@ type Config struct {
 	// call, so a run can exceed it by at most the call in flight.
 	MaxCostUSD         float64
 	EgressAcknowledged bool
-	Endpoint           string
 }
 
 // Validate rejects a missing pin, an alias or a non-positive cap. The caps

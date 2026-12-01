@@ -3,8 +3,11 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os/exec"
+	"strings"
 	"time"
 
+	"scout/internal/areas"
 	"scout/internal/clawpatch"
 	"scout/internal/domain"
 	"scout/internal/state"
@@ -21,12 +24,6 @@ const (
 	RefreshBlocked    RefreshStatus = "blocked"    // agent mapping not authorized; onboarding stays open
 )
 
-// RefreshStore is the durable refresh state. *state.Store satisfies it.
-type RefreshStore interface {
-	LoadMappingRefresh(ctx context.Context) (state.MappingRefresh, error)
-	SaveMappingRefresh(ctx context.Context, record state.MappingRefresh) error
-}
-
 // AgentMapper runs the Clawpatch mapper. *clawpatch.Client satisfies it.
 type AgentMapper interface {
 	Map(ctx context.Context, inputsChanged bool, source clawpatch.MapSource) (clawpatch.MapResult, error)
@@ -34,10 +31,15 @@ type AgentMapper interface {
 
 // Refresher decides and performs agent maps. The clock is injected.
 type Refresher struct {
-	Store     RefreshStore
-	Mapper    AgentMapper
-	Reconcile func(ctx context.Context, mapped clawpatch.MapResult) error
-	Now       func() time.Time
+	Store  *state.Store
+	Mapper AgentMapper
+	Areas  AreaSnapshot
+	Now    func() time.Time
+}
+
+type AreaSnapshot struct {
+	Root, Revision string
+	MatchJaccard   float64
 }
 
 // RefreshRun describes the run being evaluated.
@@ -54,6 +56,7 @@ type RefreshOutcome struct {
 	Reason                string               `json:"reason,omitempty"`
 	ExplorationIncomplete bool                 `json:"explorationIncomplete,omitempty"`
 	Map                   *clawpatch.MapResult `json:"map,omitempty"`
+	Areas                 *areas.Report        `json:"areas,omitempty"`
 }
 
 // Run performs at most one agent map: at onboarding (default-branch pushes and
@@ -86,18 +89,59 @@ func (r *Refresher) refresh(ctx context.Context, record state.MappingRefresh) (R
 	if settled {
 		return out, nil
 	}
-	if r.Reconcile != nil {
-		if err := r.Reconcile(ctx, mapped); err != nil {
-			return out, fmt.Errorf("reconcile areas: %w", err)
-		}
+	report, err := r.reconcile(ctx, mapped)
+	if err != nil {
+		return out, fmt.Errorf("reconcile areas: %w", err)
 	}
 	now := r.Now().UTC()
 	record.LastAgentRefreshAt = &now
 	if err := r.Store.SaveMappingRefresh(ctx, record); err != nil {
 		return out, err
 	}
-	out.Status, out.Reason = RefreshDone, ""
+	out.Status, out.Reason, out.Areas = RefreshDone, "", &report
 	return out, nil
+}
+
+func (r *Refresher) reconcile(ctx context.Context, mapped clawpatch.MapResult) (areas.Report, error) {
+	tree, err := exec.CommandContext(ctx, "git", "-C", r.Areas.Root, "ls-tree", "-r", "--name-only", "-z", r.Areas.Revision).Output()
+	if err != nil {
+		return areas.Report{}, fmt.Errorf("list mapped revision files: %w", err)
+	}
+	existing := make(map[string]bool)
+	for _, path := range strings.Split(string(tree), "\x00") {
+		existing[path] = true
+	}
+	return reconcileAreas(ctx, r.Store, mapped, areaSnapshot{matchJaccard: r.Areas.MatchJaccard, revision: r.Areas.Revision, exists: func(path string) bool { return existing[path] }})
+}
+
+type areaSnapshot struct {
+	matchJaccard float64
+	revision     string
+	exists       func(string) bool
+}
+
+func reconcileAreas(ctx context.Context, store *state.Store, mapped clawpatch.MapResult, snapshot areaSnapshot) (areas.Report, error) {
+	prev, err := store.ListAreas(ctx)
+	if err != nil {
+		return areas.Report{}, err
+	}
+	active := mapped.Features
+	next, report := areas.Reconcile(prev, active, areas.HeuristicOwner(active), areas.Config{MatchJaccard: snapshot.matchJaccard, Snapshot: snapshot.revision})
+	records, err := store.ListAssociations(ctx)
+	if err != nil {
+		return report, err
+	}
+	next, superseded := areas.Supersede(next, records, snapshot.exists)
+	if err := store.ReplaceAreas(ctx, next); err != nil {
+		return report, err
+	}
+	var ids []string
+	for i, record := range superseded {
+		if record.Superseded && !records[i].Superseded {
+			ids = append(ids, record.ID)
+		}
+	}
+	return report, store.MarkAssociationsSuperseded(ctx, ids)
 }
 
 func unreconciledRefresh(mapped clawpatch.MapResult, err error) (RefreshOutcome, bool) {

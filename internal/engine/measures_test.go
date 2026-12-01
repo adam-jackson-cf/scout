@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -201,6 +202,33 @@ func TestAllLaneSignalsCarryBareHexDigests(t *testing.T) {
 	for _, want := range []string{"cc", "cycle_mass", "changes"} {
 		if !prefixes[want] {
 			t.Fatalf("no %s signal recorded (have %v)", want, prefixes)
+		}
+	}
+}
+
+func TestHistoryBotCommitsAreDroppedFromChanges(t *testing.T) {
+	for want, bots := range map[string][]string{"0": nil, "1": {"Release Robot"}} {
+		root := measuresBusyRepo(t)
+		deltaWrite(t, root, "pkg/core/busy.py", busyPythonModule()+"\n")
+		gitRun(t, root, "-c", "user.name=Release Robot", "commit", "--quiet", "-am", "bump")
+		store := openEngineTestStore(t, root)
+		ctx := context.Background()
+		scan, err := inventory.Scan(ctx, root, inventory.ScanOptions{Scope: domain.Scope{Kind: domain.ScopeRepository, SelectedFamilies: []domain.Family{domain.FamilyQuality}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		options := Options{Scope: domain.Scope{Kind: domain.ScopeRepository}, Measures: &MeasuresOptions{
+			History: true, HistoryBots: bots, Tools: measures.Tools{Lizard: "scout-no-lizard", Jscpd: "scout-no-jscpd"},
+		}}
+		runMeasuresLanes(ctx, measuresLaneInput{store: store, root: root, current: scan, options: options})
+		signals, err := store.ListSignals(ctx, state.SignalFilter{MetricID: "scout.changes@1"})
+		if err != nil || len(signals) == 0 {
+			t.Fatalf("changes signals %v err %v", signals, err)
+		}
+		for _, signal := range signals {
+			if got := fmt.Sprint(signal.Detail["dropped_bots"]); got != want {
+				t.Fatalf("bots %v: dropped_bots %s, want %s", bots, got, want)
+			}
 		}
 	}
 }

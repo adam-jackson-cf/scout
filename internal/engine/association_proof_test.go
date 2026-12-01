@@ -178,7 +178,7 @@ func writeAssociationProofResponse(t *testing.T, w http.ResponseWriter, mode str
 }
 
 func associationOptions(base, head string, c *decisions.Client) association.LaneOptions {
-	return association.LaneOptions{Base: base, Head: head, RunID: "proof-run", Mapping: policy.Association{Enabled: true, CoveredScore: .60, TChoice: .535}, Config: decisions.Config{Enabled: true, Model: associationProofModel, MaxPerRun: 100, MaxCostUSD: 100, EgressAcknowledged: true, Endpoint: c.Endpoint}, Eligibility: decisions.Eligibility{Enabled: true, HasKey: true, EgressAllowed: true}, Client: c, Fingerprint: association.Fingerprint{CoveredScore: .60, TChoice: .535, CoveredQuestion: decisions.MergeCovered.Version(associationProofModel), ChoiceQuestion: "frozen-choice-text-v1", JevModel: associationProofModel}}
+	return association.LaneOptions{Base: base, Head: head, RunID: "proof-run", Mapping: policy.Association{Enabled: true, CoveredScore: .60, TChoice: .535}, Config: decisions.Config{Enabled: true, Model: associationProofModel, MaxPerRun: 100, MaxCostUSD: 100, EgressAcknowledged: true}, Eligibility: decisions.Eligibility{Enabled: true, HasKey: true, EgressAllowed: true}, Client: c, Fingerprint: association.Fingerprint{CoveredScore: .60, TChoice: .535, CoveredQuestion: decisions.MergeCovered.Version(associationProofModel), ChoiceQuestion: "frozen-choice-text-v1", JevModel: associationProofModel}}
 }
 
 func assertAssociationHealth(t *testing.T, h domain.LaneHealth, status domain.LaneStatus, reason string, units int) {
