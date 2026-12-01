@@ -120,6 +120,7 @@ func TestDeferralReasonNamesAJobAndABudgetOrMissingEnvironment(t *testing.T) {
 		{"too slow; breaks the 30 s budget", false},
 		{"runs in the later job; needs Postgres", false},
 		{"runs in the gate job; fits within the 30 s budget", false},
+		{"runs in the nightly job; breaks the cache\\n30 s is the ordinary runtime", false},
 		{"runs in the gate job; has no budget to break", false},
 		{"runs in the nightly job; it has no budget; the test requires Postgres", false},
 		{"runs in the later job; needs Postgres and has no budget", false},
