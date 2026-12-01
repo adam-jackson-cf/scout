@@ -3,8 +3,11 @@ package codeintegrity
 import (
 	"bytes"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"scout/tools/gate/check"
@@ -14,6 +17,7 @@ import (
 var (
 	pythonMockLibraries = []string{"unittest.mock", "mock", "pytest_mock"}
 	scriptMockLibraries = []string{"sinon", "jest-mock", "ts-mockito", "testdouble", "mock-require", "proxyquire", "mock"}
+	goMockLibraries     = []string{"github.com/golang/mock", "go.uber.org/mock", "github.com/stretchr/testify/mock", "github.com/vektra/mockery", "github.com/gojuno/minimock", "github.com/maxbrunsfeld/counterfeiter"}
 	scriptExtensions    = map[string]bool{".js": true, ".jsx": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true}
 	scriptImports       = []*regexp.Regexp{
 		regexp.MustCompile(`\bimport\s+(?:type\s+)?[^'";]*?\bfrom\s*['"]([^'"\n]+)['"]`),
@@ -176,7 +180,11 @@ func runMocks(r *check.Run) ([]check.Finding, error) {
 }
 
 func fileMocks(f repofile.File, rep pyReport) ([]mockUse, *check.Finding) {
-	if lang, _ := classify(f.Path, f.Data); lang == pythonSource {
+	lang, _ := classify(f.Path, f.Data)
+	if lang == goSource {
+		return goMocks(f)
+	}
+	if lang == pythonSource {
 		if rep.Error != "" {
 			failure := parseFailure(f, rep, ruleMocks)
 			return nil, &failure
@@ -187,6 +195,25 @@ func fileMocks(f repofile.File, rep pyReport) ([]mockUse, *check.Finding) {
 		return scriptMocks(f.Data), nil
 	}
 	return nil, nil
+}
+
+func goMocks(f repofile.File) ([]mockUse, *check.Finding) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, f.Path, f.Data, parser.ImportsOnly)
+	if err != nil {
+		return nil, goParseFailure(f, err, ruleMocks)
+	}
+	var out []mockUse
+	for _, spec := range file.Imports {
+		module, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		if lib, ok := libraryMatch(module, goMockLibraries, "/"); ok {
+			out = append(out, mockUse{line: fset.Position(spec.Pos()).Line, endLine: fset.Position(spec.End()).Line, name: lib})
+		}
+	}
+	return out, nil
 }
 
 func mockFindings(f repofile.File, uses []mockUse) []check.Finding {

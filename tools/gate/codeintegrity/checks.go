@@ -182,8 +182,9 @@ func collectComments(f repofile.File, rep pyReport, lang language, sx syntax) ([
 
 func commentFindings(f repofile.File, comments []comment, lang language) []check.Finding {
 	var out []check.Finding
+	output := exampleOutputLines(f.Path, lang, f.Data)
 	for _, c := range comments {
-		if isDirective(c, lang) {
+		if isDirective(c, lang) || output[c.Line] {
 			continue
 		}
 		if f.RemovedEndsWith(strings.TrimSpace(c.Raw)) {
@@ -223,34 +224,6 @@ func docstringFindings(f repofile.File, rep pyReport) []check.Finding {
 		}
 	}
 	return out
-}
-
-func runPlaceholders(r *check.Run) ([]check.Finding, error) {
-	a, err := analyse(r)
-	if err != nil {
-		return nil, err
-	}
-	var out []check.Finding
-	for _, f := range a.files {
-		if lang, _ := classify(f.Path, f.Data); lang != pythonSource || strings.HasSuffix(f.Path, ".pyi") {
-			continue
-		}
-		rep := a.python[f.Path]
-		if rep.Error != "" {
-			out = append(out, parseFailure(f, rep, rulePlaceholders))
-			continue
-		}
-		for _, p := range rep.Placeholders {
-			if line, ok := f.AnyAdded(p.Line, p.EndLine); ok {
-				out = append(out, check.Finding{
-					File: f.Path, Line: line, Rule: rulePlaceholders,
-					Problem: fmt.Sprintf("placeholder body in function %q", p.Name),
-					Fix:     "implement the function, delete it, or declare it as a Protocol, abstract or @overload method",
-				})
-			}
-		}
-	}
-	return filter(r, "code-placeholders", out), nil
 }
 
 func filter(r *check.Run, name string, in []check.Finding) []check.Finding {

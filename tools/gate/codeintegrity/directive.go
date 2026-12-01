@@ -12,6 +12,8 @@ var directivePrefixes = []string{
 }
 
 var (
+	shellcheckLine = regexp.MustCompile(`^shellcheck\s+(?:disable|enable|source|source-path|shell|external-sources)=\S`)
+	exampleOutput  = regexp.MustCompile(`(?i)^\s*(?:unordered )?output:`)
 	vimModeline    = regexp.MustCompile(`^(?:vi|vim|Vim|ex):\s*(?:(?:se|set)\s+\S.*|\S*=\S*(?:\s+\S+)*)$`)
 	encodingCookie = regexp.MustCompile(`^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+`)
 )
@@ -40,7 +42,7 @@ func hasDirectivePrefix(body string) bool {
 }
 
 func isBodyDirective(body string) bool {
-	if strings.HasPrefix(strings.ToLower(body), "noqa") || hasDirectivePrefix(body) {
+	if strings.HasPrefix(strings.ToLower(body), "noqa") || hasDirectivePrefix(body) || shellcheckLine.MatchString(body) {
 		return true
 	}
 	if strings.HasPrefix(body, "-*-") && strings.Contains(body[3:], "-*-") {

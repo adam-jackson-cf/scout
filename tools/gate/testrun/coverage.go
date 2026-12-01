@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	coverageRule   = "TEST.coverage-floor"
+	coverageRule   = "TEST.coverage-ratchet"
 	coverageConfig = ".testcoverage.yml"
 	coverageFix    = "add tests for the uncovered lines it lists; lowering a floor needs an owner-approved [[exception]] for TEST.coverage-ratchet"
 )

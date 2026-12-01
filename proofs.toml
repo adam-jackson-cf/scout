@@ -211,7 +211,7 @@ timeout_seconds = 120
 [[claim]]
 id = "proofs.validator"
 rules = ["GATE.*"]
-control = ["tools/validate_rule_coverage.py", "tools/gate/selfcheck", ".github/CODEOWNERS"]
+control = ["tools/validate_rule_coverage.py", "tools/gate/selfcheck"]
 
 [[claim.enforced_by]]
 point = "ci"
@@ -237,7 +237,7 @@ expect = ["\"gate\"", "\"proofs\""]
 [[claim]]
 id = "test.evidence"
 rules = ["TEST.placement", "TEST.growth.justified", "TEST.duplicate-path", "TEST.subprocess-timeouts", "TEST.no-self-mocking", "TEST.no-test-hooks", "TEST.no-evasion", "TEST.tier-selectors", "TEST.failure-propagation", "TEST.t1-isolation", "TEST.user-data-guard"]
-control = ["tools/gate/testsource", "tools/gate/testrun"]
+control = ["tools/gate/testsource", "tools/gate/testrun", "tools/gate/check/shell.go"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -300,6 +300,14 @@ command = ["go", "run", "./tools/gate", "ci", "--only", "test.hooks", "--path", 
 passing = "tools/gate/testdata/canary/test-hooks/compliant"
 violating = "tools/gate/testdata/canary/test-hooks/violating"
 expect = "TEST.no-test-hooks: production code reads test-marker environment variable APP_TEST_MODE"
+rule = "TEST.no-test-hooks"
+timeout_seconds = 60
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.hooks", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-hooks/compliant"
+violating = "tools/gate/testdata/canary/test-hooks/shell-marker"
+expect = "TEST.no-test-hooks: production code reads test-marker environment variable BATS_TEST_FILENAME"
 rule = "TEST.no-test-hooks"
 timeout_seconds = 60
 
@@ -392,30 +400,6 @@ rule = "TEST.failure-propagation"
 timeout_seconds = 120
 
 [[claim]]
-id = "test.coverage-floor"
-rules = ["TEST.coverage-floor"]
-control = [".testcoverage.yml", "tools/gate/testrun/coverage.go"]
-
-[[claim.enforced_by]]
-point = "hook"
-file = ".githooks/pre-commit"
-ref = "go run ./tools/gate commit"
-
-[[claim.enforced_by]]
-point = "ci"
-file = ".github/workflows/gate.yml"
-ref = "go run ./tools/gate ci"
-status = "gate"
-
-[[claim.canary]]
-command = ["go", "run", "./tools/gate", "ci", "--only", "test.coverage", "--path", "{fixture}"]
-passing = "tools/gate/testdata/canary/test-coverage/compliant"
-violating = "tools/gate/testdata/canary/test-coverage/violating"
-expect = "TEST.coverage-floor: report coverage 0.0% (0/1) is below its floor 100%"
-rule = "TEST.coverage-floor"
-timeout_seconds = 120
-
-[[claim]]
 id = "test.budget"
 rules = ["TEST.budget.t1-time"]
 control = ["tools/gate/testrun/budget.go", "tools/gate/testrun/probe.go"]
@@ -459,7 +443,7 @@ timeout_seconds = 120
 [[claim]]
 id = "tooling.shellcheck"
 rules = ["SHELLCHECK.*"]
-control = [".shellcheckrc", "tools/gate/tooling", "toolchain/versions.env", "scripts/bootstrap-tools.sh"]
+control = [".shellcheckrc", "tools/gate/tooling", "tools/gate/check/shell.go", "toolchain/versions.env", "scripts/bootstrap-tools.sh"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -621,7 +605,7 @@ timeout_seconds = 120
 [[claim]]
 id = "test.coverage-ratchet"
 rules = ["TEST.coverage-ratchet"]
-control = [".testcoverage.yml", "tools/gate/tooling", "tools/gate/basediff/scenario"]
+control = [".testcoverage.yml", "tools/gate/tooling", "tools/gate/basediff/scenario", "tools/gate/testrun/coverage.go"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -655,6 +639,14 @@ command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ra
 passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
 violating = "tools/gate/testdata/canary/coverage-ratchet/violating-added-override"
 expect = "TEST.coverage-ratchet: adds an override for ^internal/association$ at 40, below threshold.package 60 without an approval reference"
+rule = "TEST.coverage-ratchet"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "test.coverage", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/test-coverage/compliant"
+violating = "tools/gate/testdata/canary/test-coverage/violating"
+expect = "TEST.coverage-ratchet: report coverage 0.0% (0/1) is below its floor 100%"
 rule = "TEST.coverage-ratchet"
 timeout_seconds = 120
 
@@ -845,7 +837,7 @@ timeout_seconds = 120
 [[claim]]
 id = "code.placeholders"
 rules = ["CODE.no-placeholder-bodies"]
-control = ["tools/gate/codeintegrity/checks.go", "tools/gate/codeintegrity/inspect-python-source.py", "tools/gate/codeintegrity/repofile/repofile.go"]
+control = ["tools/gate/codeintegrity/checks.go", "tools/gate/codeintegrity/placeholders.go", "tools/gate/codeintegrity/mocks.go", "tools/gate/codeintegrity/golang.go", "tools/gate/codeintegrity/inspect-python-source.py", "tools/gate/codeintegrity/repofile/repofile.go", "tools/gate/check/shell.go"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -866,10 +858,26 @@ expect = "CODE.no-placeholder-bodies: placeholder body in function \"total\""
 rule = "CODE.no-placeholder-bodies"
 timeout_seconds = 120
 
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "code-placeholders", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/code-placeholders/compliant"
+violating = "tools/gate/testdata/canary/code-placeholders/violating/unfinished.go"
+expect = "CODE.no-placeholder-bodies: placeholder body in function \"Total\""
+rule = "CODE.no-placeholder-bodies"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["go", "run", "./tools/gate", "ci", "--only", "code-placeholders", "--path", "{fixture}"]
+passing = "tools/gate/testdata/canary/code-placeholders/compliant"
+violating = "tools/gate/testdata/canary/code-placeholders/violating/unfinished.sh"
+expect = "CODE.no-placeholder-bodies: placeholder body in function \"publish\""
+rule = "CODE.no-placeholder-bodies"
+timeout_seconds = 120
+
 [[claim]]
 id = "code.mocks"
 rules = ["CODE.no-product-mocks"]
-control = ["tools/gate/codeintegrity/mocks.go", "tools/gate/codeintegrity/checks.go", "tools/gate/codeintegrity/inspect-python-source.py", "tools/gate/codeintegrity/repofile/repofile.go"]
+control = ["tools/gate/codeintegrity/mocks.go", "tools/gate/codeintegrity/checks.go", "tools/gate/codeintegrity/golang.go", "tools/gate/codeintegrity/inspect-python-source.py", "tools/gate/codeintegrity/repofile/repofile.go"]
 
 [[claim.enforced_by]]
 point = "hook"
@@ -895,6 +903,14 @@ command = ["sh", "-c", "cd \"$1\" && GIT_CEILING_DIRECTORIES=\"$(dirname \"$(pwd
 passing = "tools/gate/testdata/canary/code-mocks/repo/src/billing.py"
 violating = "tools/gate/testdata/canary/code-mocks/repo/src/client.ts"
 expect = "CODE.no-product-mocks: mock call jest.mock() in product code"
+rule = "CODE.no-product-mocks"
+timeout_seconds = 120
+
+[[claim.canary]]
+command = ["sh", "-c", "cd \"$1\" && GIT_CEILING_DIRECTORIES=\"$(dirname \"$(pwd -P)\")\" exec go run scout/tools/gate ci --only \"$3\" --path \"$2\"", "canary", "tools/gate/testdata/canary/code-mocks/repo", "{fixture}", "code-mocks"]
+passing = "tools/gate/testdata/canary/code-mocks/repo/tests"
+violating = "tools/gate/testdata/canary/code-mocks/repo/src/clock.go"
+expect = "CODE.no-product-mocks: mock library \"github.com/stretchr/testify/mock\" imported in product code"
 rule = "CODE.no-product-mocks"
 timeout_seconds = 120
 
