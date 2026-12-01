@@ -62,23 +62,82 @@ func floorChanges(base, head coverageFloor) []string {
 	return out
 }
 
-func overrideChanges(base, head coverageFloor) []string {
-	var out []string
-	headOverride := map[string]float64{}
-	for _, o := range head.Override {
-		headOverride[o.Path] = o.Threshold
+type overrideOrder struct {
+	base, head           coverageFloor
+	baseIndex, headIndex map[string]int
+}
+
+func newOverrideOrder(base, head coverageFloor) overrideOrder {
+	index := func(f coverageFloor) map[string]int {
+		out := map[string]int{}
+		for i := len(f.Override) - 1; i >= 0; i-- {
+			out[f.Override[i].Path] = i
+		}
+		return out
 	}
-	baseOverride := map[string]bool{}
-	for _, o := range base.Override {
-		baseOverride[o.Path] = true
-		h, ok := headOverride[o.Path]
-		if !ok || h < o.Threshold {
-			out = append(out, fmt.Sprintf("lowers the override for %s from %v to %v", o.Path, o.Threshold, h))
+	return overrideOrder{base: base, head: head, baseIndex: index(base), headIndex: index(head)}
+}
+
+func overrideChanges(base, head coverageFloor) []string {
+	o := newOverrideOrder(base, head)
+	return append(append(o.lowered(), o.added()...), o.reordered()...)
+}
+
+func (o overrideOrder) lowered() []string {
+	var out []string
+	for _, b := range o.base.Override {
+		i, ok := o.headIndex[b.Path]
+		if !ok || o.head.Override[i].Threshold < b.Threshold {
+			h := 0.0
+			if ok {
+				h = o.head.Override[i].Threshold
+			}
+			out = append(out, fmt.Sprintf("lowers the override for %s from %v to %v", b.Path, b.Threshold, h))
 		}
 	}
-	for _, o := range head.Override {
-		if below := belowFloor(o.Threshold, base); !baseOverride[o.Path] && below != "" {
-			out = append(out, fmt.Sprintf("adds an override for %s at %v, below %s", o.Path, o.Threshold, below))
+	return out
+}
+
+func (o overrideOrder) added() []string {
+	var out []string
+	for i, h := range o.head.Override {
+		if _, inBase := o.baseIndex[h.Path]; inBase || o.headIndex[h.Path] != i {
+			continue
+		}
+		var why []string
+		if below := belowFloor(h.Threshold, o.base); below != "" {
+			why = append(why, "below "+below)
+		}
+		why = append(why, o.shadowed(i, h.Threshold, func(string) bool { return true })...)
+		if len(why) > 0 {
+			out = append(out, fmt.Sprintf("adds an override for %s at %v, %s", h.Path, h.Threshold, strings.Join(why, ", ")))
+		}
+	}
+	return out
+}
+
+func (o overrideOrder) reordered() []string {
+	var out []string
+	for i, h := range o.head.Override {
+		bi, inBase := o.baseIndex[h.Path]
+		if !inBase || o.headIndex[h.Path] != i {
+			continue
+		}
+		movedAhead := func(path string) bool { return o.baseIndex[path] < bi }
+		for _, why := range o.shadowed(i, h.Threshold, movedAhead) {
+			out = append(out, fmt.Sprintf("moves the override for %s at %v ahead of a stronger one, so it %s", h.Path, h.Threshold, why))
+		}
+	}
+	return out
+}
+
+func (o overrideOrder) shadowed(at int, threshold float64, include func(string) bool) []string {
+	var out []string
+	for j := at + 1; j < len(o.head.Override); j++ {
+		path := o.head.Override[j].Path
+		bi, inBase := o.baseIndex[path]
+		if inBase && o.headIndex[path] == j && include(path) && threshold < o.base.Override[bi].Threshold {
+			out = append(out, fmt.Sprintf("may shadow the override for %s (%v)", path, o.base.Override[bi].Threshold))
 		}
 	}
 	return out
