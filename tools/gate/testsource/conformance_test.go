@@ -104,6 +104,7 @@ var sourceCases = []conformanceCase{
 	{"self-mocking-imported-object", runSelfMocking, "TEST.no-self-mocking", true, ""},
 	{"self-mocking-assignment", runSelfMocking, "TEST.no-self-mocking", true, ""},
 	{"self-mocking-spec", runSelfMocking, "TEST.no-self-mocking", true, ""},
+	{"self-mocking-adapter-patch", runSelfMocking, "TEST.no-self-mocking", true, ""},
 	{"boundary-fake-allowed", runSelfMocking, "TEST.no-self-mocking", false, ""},
 	{"unapproved-static-skip", runEvasion, "TEST.no-evasion", true, ""},
 	{"approved-static-skip", runEvasion, "TEST.no-evasion", false, approvedSkip},
@@ -117,12 +118,17 @@ var sourceCases = []conformanceCase{
 
 var runReportCases = []string{"t1-network", "t1-process", "t1-teardown-process", "t1-swallowed-violation", "t1-clean", "user-data-write", "user-data-temporary-home", "runtime-skip-recorded", "empty-collection", "tier-selection"}
 
-var blockedCases = map[string]string{
+var collectionCases = []string{"deferral-approved-by-file", "deferral-approved-by-test-id", "deferral-unapproved"}
+
+var notExpressibleCases = map[string]string{
 	"retry-marker":              "Go testing has no rerun-until-green marker",
 	"expected-failure-marker":   "Go testing has no expected-failure marker",
 	"expected-failure-recorded": "go test -json has no xfail outcome",
-	"property-without-seed":     "TEST.property-seed awaits the owner's not-applicable decision",
-	"property-with-seed":        "TEST.property-seed awaits the owner's not-applicable decision",
+}
+
+var blockedCases = map[string]string{
+	"property-without-seed": "TEST.property-seed is not applicable: proofs.toml [[not_applicable]] records no property or fuzz tests (approved by the owner, 2026-11-27)",
+	"property-with-seed":    "TEST.property-seed is not applicable: proofs.toml [[not_applicable]] records no property or fuzz tests (approved by the owner, 2026-11-27)",
 }
 
 var allConformanceCases = []string{
@@ -132,6 +138,7 @@ var allConformanceCases = []string{
 	"production-clean", "t1-network", "t1-process", "t1-teardown-process", "t1-swallowed-violation", "t1-clean",
 	"user-data-write", "user-data-temporary-home", "runtime-skip-recorded", "expected-failure-recorded",
 	"behaviour-name-present", "behaviour-name-missing", "behaviour-name-placeholder", "empty-collection", "tier-selection",
+	"self-mocking-adapter-patch", "deferral-approved-by-file", "deferral-approved-by-test-id", "deferral-unapproved",
 }
 
 func TestSourceConformanceCasesProduceTheirVerdicts(t *testing.T) {
@@ -152,22 +159,67 @@ func TestSourceConformanceCasesProduceTheirVerdicts(t *testing.T) {
 	}
 }
 
-func TestEveryConformanceCaseIsCoveredOrNamedAsABlocker(t *testing.T) {
+func TestSelfMockingFindingsNameTheTestAndAProductionInputFix(t *testing.T) {
+	for fixture, test := range map[string]string{"self-mocking-adapter-patch": "TestChargePostsToTheGateway", "self-mocking-spec": "TestWarmReportsAMissingKey"} {
+		findings, err := runSelfMocking(conformanceRun(t, fixture, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(findings) == 0 {
+			t.Fatalf("%s: no finding", fixture)
+		}
+		for _, f := range findings {
+			if !strings.Contains(f.Problem, test) || !strings.Contains(f.Fix, "in through a production input; never reassign owned or adapter state") {
+				t.Fatalf("%s: finding %v does not name %s and a production-input fix", fixture, f, test)
+			}
+		}
+	}
+}
+
+func TestSelfMockingFindsARebindInAPackageLevelInitializer(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":             "module canary\n\ngo 1.26.0\n",
+		"gateway/gateway.go": "package gateway\n\nvar post = func() int { return 1 }\n\nfunc Charge() int { return post() }\n",
+		"gateway/gateway_test.go": "package gateway\n\nimport \"testing\"\n\nvar _ = func() int { post = func() int { return 2 }; return 0 }()\n\n" +
+			"func TestChargeUsesThePost(t *testing.T) {\n\tif Charge() != 2 {\n\t\tt.Fatal(\"charge\")\n\t}\n}\n",
+	}
+	for name, src := range files {
+		path := filepath.Join(root, "fixture", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := conformanceRun(t, "self-mocking-adapter-patch", "")
+	r.Root, r.Paths = root, []string{"fixture"}
+	findings, err := runSelfMocking(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || !strings.Contains(findings[0].Problem, "a package-level initializer rebinds owned canary/gateway.post") {
+		t.Fatalf("findings = %v", findings)
+	}
+}
+
+func TestEveryConformanceCaseIsCoveredNotExpressibleOrNamedAsABlocker(t *testing.T) {
 	covered := map[string]bool{}
 	for _, tc := range sourceCases {
 		covered[tc.id] = true
 	}
-	for _, id := range runReportCases {
+	for _, id := range append(append([]string{}, runReportCases...), collectionCases...) {
 		covered[id] = true
 	}
 	var missing []string
 	for _, id := range allConformanceCases {
-		if !covered[id] && blockedCases[id] == "" {
+		if !covered[id] && notExpressibleCases[id] == "" && blockedCases[id] == "" {
 			missing = append(missing, id)
 		}
 	}
 	sort.Strings(missing)
 	if len(missing) > 0 {
-		t.Fatalf("conformance cases with neither a fixture nor a named blocker: %s", strings.Join(missing, ", "))
+		t.Fatalf("conformance cases with no fixture, no not-expressible reason and no named blocker: %s", strings.Join(missing, ", "))
 	}
 }

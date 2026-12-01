@@ -635,6 +635,14 @@ rule = "TEST.coverage-ratchet"
 timeout_seconds = 120
 
 [[claim.canary]]
+command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ratchet", "{fixture}"]
+passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
+violating = "tools/gate/testdata/canary/coverage-ratchet/violating-added-override"
+expect = "TEST.coverage-ratchet: adds an override for ^internal/association$ at 40, below threshold.package 60 without an approval reference"
+rule = "TEST.coverage-ratchet"
+timeout_seconds = 120
+
+[[claim.canary]]
 command = ["go", "run", "./tools/gate", "ci", "--only", "test.coverage", "--path", "{fixture}"]
 passing = "tools/gate/testdata/canary/test-coverage/compliant"
 violating = "tools/gate/testdata/canary/test-coverage/violating"
@@ -986,7 +994,7 @@ expires = "2027-02-27"
 rule = "TEST.tier-selectors"
 check = "test.deferral"
 path = "tools/gate/testdata/canary/test-deferral/compliant/engine/large_input_test.go::TestTotalOfLargeInputStaysExact"
-reason = "canary fixture for deferral approvals; the main gate excludes tools/gate/testdata, so only the test.deferral canaries read it"
+reason = "Canary fixture for the test.deferral check, run only by the proofs job's canaries; it needs the canary fixture repository, which the hook and the gate job lack."
 approved_by = "owner, 2026-11-28"
 expires = "2999-12-31"
 
@@ -994,7 +1002,7 @@ expires = "2999-12-31"
 rule = "TEST.tier-selectors"
 check = "test.deferral"
 path = "tools/gate/testdata/canary/test-deferral/stale/engine/large_input_test.go::TestTotalOfLargeInputStaysExact"
-reason = "canary fixture for deferral approvals; the main gate excludes tools/gate/testdata, so only the test.deferral canaries read it"
+reason = "Canary fixture for the test.deferral check, run only by the proofs job's canaries; it needs the canary fixture repository, which the hook and the gate job lack."
 approved_by = "owner, 2026-11-28"
 expires = "2999-12-31"
 

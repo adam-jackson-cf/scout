@@ -108,6 +108,56 @@ func TestAddedLinesFollowHunkNumbers(t *testing.T) {
 	}
 }
 
+func TestAddedCoverageOverrideNeedsApprovalOnlyBelowTheBaseFloor(t *testing.T) {
+	base, err := parseFloor("threshold:\n  package: 60\n  file: 50\n  total: 0\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		override string
+		want     string
+	}{
+		{"  - threshold: 40\n    path: ^b$\n", "adds an override for ^b$ at 40, below threshold.package 60 and threshold.file 50"},
+		{"  - threshold: 55\n    path: ^b$\n", "adds an override for ^b$ at 55, below threshold.package 60"},
+		{"  - threshold: 60\n    path: ^b$\n", ""},
+		{"  - threshold: 95\n    path: ^b$\n", ""},
+	} {
+		head, err := parseFloor("threshold:\n  package: 60\n  file: 50\n  total: 0\noverride:\n" + tc.override)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(floorChanges(base, head), "; ")
+		if got != tc.want {
+			t.Fatalf("override %q: got %q, want %q", tc.override, got, tc.want)
+		}
+	}
+}
+
+func TestAddedOrMovedOverrideThatMayShadowAStrongerOneNeedsApproval(t *testing.T) {
+	base, err := parseFloor("threshold:\n  package: 0\n  total: 0\noverride:\n  - threshold: 85\n    path: ^internal/association$\n  - threshold: 10\n    path: ^internal/web$\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		overrides string
+		want      string
+	}{
+		{"  - threshold: 0\n    path: ^internal/.*$\n  - threshold: 85\n    path: ^internal/association$\n  - threshold: 10\n    path: ^internal/web$\n",
+			"adds an override for ^internal/.*$ at 0, may shadow the override for ^internal/association$ (85), may shadow the override for ^internal/web$ (10)"},
+		{"  - threshold: 85\n    path: ^internal/association$\n  - threshold: 10\n    path: ^internal/web$\n  - threshold: 0\n    path: ^internal/.*$\n", ""},
+		{"  - threshold: 10\n    path: ^internal/web$\n  - threshold: 85\n    path: ^internal/association$\n",
+			"moves the override for ^internal/web$ at 10 ahead of a stronger one, so it may shadow the override for ^internal/association$ (85)"},
+	} {
+		head, err := parseFloor("threshold:\n  package: 0\n  total: 0\noverride:\n" + tc.overrides)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(floorChanges(base, head), "; "); got != tc.want {
+			t.Fatalf("overrides %q: got %q, want %q", tc.overrides, got, tc.want)
+		}
+	}
+}
+
 func TestCoverageFloorChangesAreDetected(t *testing.T) {
 	base, err := parseFloor("threshold:\n  total: 80\noverride:\n  - threshold: 85\n    path: ^a$\n")
 	if err != nil {

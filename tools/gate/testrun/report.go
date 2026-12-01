@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -177,18 +178,22 @@ func caseOf(rec *Record) Case {
 	return c
 }
 
+var logEntry = regexp.MustCompile(`^    \S+\.go:\d+:(?: (.*))?$`)
+
 func skipMessage(out string) string {
+	var reason []string
 	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "=== ") || strings.HasPrefix(line, "--- ") {
-			continue
+		if found := logEntry.FindStringSubmatch(line); found != nil {
+			reason = []string{found[1]}
+		} else if reason != nil && strings.HasPrefix(line, "        ") {
+			reason = append(reason, strings.TrimSpace(line))
 		}
-		if _, msg, ok := strings.Cut(line, ": "); ok && strings.Contains(line, ".go:") {
-			return msg
-		}
-		return line
 	}
-	return "skipped"
+	message := strings.TrimSpace(strings.Join(reason, "\n"))
+	if message == "" {
+		return "skipped"
+	}
+	return message
 }
 
 func lastLines(s string, n int) string {

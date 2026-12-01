@@ -206,8 +206,38 @@ func fakeFindings(c *corpus, tt *testType, visible map[string]ownedInterface, al
 
 func selfMockFinding(c *corpus, tt *testType, oi ownedInterface, how string) check.Finding {
 	return check.Finding{File: c.display(tt.file.Path), Line: c.line(tt.spec.Pos()), Rule: "TEST.no-self-mocking",
-		Problem: fmt.Sprintf("test double %s %s owned interface %s", tt.spec.Name.Name, how, oi.id()),
-		Fix:     "drive the real implementation through its public entry point, or substitute only an owned adapter interface listed in proofs.toml [structure] adapter_interfaces"}
+		Problem: fmt.Sprintf("test double %s %s owned interface %s, used by %s", tt.spec.Name.Name, how, oi.id(), testsUsing(c, tt)),
+		Fix:     fmt.Sprintf("drive the real %s, or, where it wraps a third party, list it in proofs.toml [structure] adapter_interfaces and pass a substitute for %s in through a production input; never reassign owned or adapter state", oi.id(), oi.id())}
+}
+
+func testsUsing(c *corpus, tt *testType) string {
+	var names []string
+	for _, f := range c.files {
+		if !f.Test || f.AST == nil || f.Dir != tt.file.Dir {
+			continue
+		}
+		for _, fn := range topTests(f.AST) {
+			if refersTo(fn, tt.spec.Name.Name) {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return "no test function"
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+func refersTo(fn *ast.FuncDecl, name string) bool {
+	found := false
+	ast.Inspect(fn, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && id.Name == name {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func embeddedInterface(c *corpus, f *goFile, e ast.Expr, visible map[string]ownedInterface) (ownedInterface, bool) {
@@ -259,21 +289,31 @@ func rebindFindings(c *corpus, f *goFile, vars map[string]bool) []check.Finding 
 	imports := importNames(f.AST)
 	pkg := c.importPath(f.Dir)
 	var out []check.Finding
-	ast.Inspect(f.AST, func(n ast.Node) bool {
-		as, ok := n.(*ast.AssignStmt)
-		if !ok || as.Tok != token.ASSIGN {
-			return true
+	for _, d := range f.AST.Decls {
+		where := "a package-level initializer"
+		if fn, ok := d.(*ast.FuncDecl); ok {
+			where = fn.Name.Name
 		}
-		for _, lhs := range as.Lhs {
-			if target := ownedTarget(lhs, imports, pkg, c.module, vars); target != "" {
-				out = append(out, check.Finding{File: c.display(f.Path), Line: c.line(as.Pos()), Rule: "TEST.no-self-mocking",
-					Problem: fmt.Sprintf("test rebinds owned %s", target),
-					Fix:     "pass the dependency through the public entry point instead of replacing owned package state"})
+		ast.Inspect(d, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok || as.Tok != token.ASSIGN {
+				return true
 			}
-		}
-		return true
-	})
+			for _, lhs := range as.Lhs {
+				if target := ownedTarget(lhs, imports, pkg, c.module, vars); target != "" {
+					out = append(out, rebindFinding(c, f, as, where, target))
+				}
+			}
+			return true
+		})
+	}
 	return out
+}
+
+func rebindFinding(c *corpus, f *goFile, as *ast.AssignStmt, test, target string) check.Finding {
+	return check.Finding{File: c.display(f.Path), Line: c.line(as.Pos()), Rule: "TEST.no-self-mocking",
+		Problem: fmt.Sprintf("%s rebinds owned %s", test, target),
+		Fix:     fmt.Sprintf("give the code a parameter or struct field for the interface behind %s, list that interface in proofs.toml [structure] adapter_interfaces if it wraps a third party, and pass a substitute for it in through a production input; never reassign owned or adapter state", target)}
 }
 
 func ownedTarget(e ast.Expr, imports map[string]string, pkg, module string, vars map[string]bool) string {
