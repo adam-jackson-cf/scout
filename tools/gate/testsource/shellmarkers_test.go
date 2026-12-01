@@ -74,3 +74,12 @@ func TestShellMarkerCommandPrefixAssignmentDoesNotHideLaterReads(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestShellMarkerAssignmentInsideAFunctionHidesReadsOnlyInThatFunction(t *testing.T) {
+	src := "configure() { local APP_TEST_MODE=off; }\necho \"$APP_TEST_MODE\"\nRUN_TESTS=1\nrun() {\n\tlocal UNIT_TEST=1\n\techo \"$UNIT_TEST $RUN_TESTS\"\n}\necho \"$UNIT_TEST\"\n"
+	got := shellMarkerReads([]byte(src))
+	want := []shellMarker{{line: 2, name: "APP_TEST_MODE"}, {line: 8, name: "UNIT_TEST"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

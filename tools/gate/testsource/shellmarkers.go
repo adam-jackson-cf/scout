@@ -12,6 +12,7 @@ import (
 
 var (
 	shellRead       = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+	shellFuncHeader = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+[A-Za-z_][A-Za-z0-9_:.-]*[ \t]*(?:\(\))?|[A-Za-z_][A-Za-z0-9_:.-]*[ \t]*\(\))[ \t\n]*\{`)
 	shellAssignWord = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\+?=`)
 	shellDeclare    = map[string]bool{"export": true, "local": true, "readonly": true, "declare": true, "typeset": true}
 	shellReserved   = map[string]bool{"then": true, "do": true, "else": true, "elif": true, "if": true, "while": true, "until": true, "{": true, "}": true, "!": true}
@@ -56,9 +57,18 @@ type shellMarker struct {
 }
 
 type shellAssignment struct {
-	name string
-	end  int
+	name  string
+	start int
+	end   int
+	scope shellSpan
 }
+
+type shellSpan struct {
+	start int
+	end   int
+}
+
+func (s shellSpan) contains(at int) bool { return s.start <= at && at < s.end }
 
 func shellMarkerReads(src []byte) []shellMarker {
 	code := shellCode(src)
@@ -80,10 +90,55 @@ func shellAssignments(code []byte) []shellAssignment {
 	}
 	for _, re := range shellAssign {
 		for _, m := range re.FindAllSubmatchIndex(code, -1) {
-			out = append(out, shellAssignment{name: string(code[m[2]:m[3]]), end: m[1]})
+			out = append(out, shellAssignment{name: string(code[m[2]:m[3]]), start: m[0], end: m[1]})
 		}
 	}
+	bodies := shellFunctionBodies(code)
+	for i := range out {
+		out[i].scope = innermost(bodies, out[i].start, len(code))
+	}
 	return out
+}
+
+func shellFunctionBodies(code []byte) []shellSpan {
+	var out []shellSpan
+	for _, m := range shellFuncHeader.FindAllIndex(code, -1) {
+		out = append(out, shellSpan{start: m[1], end: braceEnd(code, m[1])})
+	}
+	return out
+}
+
+func braceEnd(code []byte, i int) int {
+	depth := 1
+	var quote byte
+	for ; i < len(code); i++ {
+		switch c := code[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+		}
+		if depth == 0 {
+			return i
+		}
+	}
+	return len(code)
+}
+
+func innermost(bodies []shellSpan, at, size int) shellSpan {
+	scope := shellSpan{start: 0, end: size}
+	for _, b := range bodies {
+		if b.contains(at) && b.end-b.start < scope.end-scope.start {
+			scope = b
+		}
+	}
+	return scope
 }
 
 func persistentAssignments(code []byte, words []shellWord) []shellAssignment {
@@ -99,7 +154,7 @@ func persistentAssignments(code []byte, words []shellWord) []shellAssignment {
 		m := shellAssignWord.FindStringSubmatch(w.text(code))
 		switch {
 		case m != nil:
-			out = append(out, shellAssignment{name: m[1], end: w.end})
+			out = append(out, shellAssignment{name: m[1], start: w.start, end: w.end})
 		case !declared:
 			return nil
 		}
@@ -109,7 +164,7 @@ func persistentAssignments(code []byte, words []shellWord) []shellAssignment {
 
 func assignedBefore(assignments []shellAssignment, name string, at int) bool {
 	for _, a := range assignments {
-		if a.name == name && a.end <= at {
+		if a.name == name && a.end <= at && a.scope.contains(at) {
 			return true
 		}
 	}
