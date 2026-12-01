@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"scout/tools/gate/codeintegrity/repofile"
 )
 
 func TestScriptMocksFindStaticImportsAndCalls(t *testing.T) {
@@ -28,6 +30,17 @@ func TestPythonMocksMatchLibrariesAndSubmodules(t *testing.T) {
 	}}
 	got := pythonMocks(rep)
 	if len(got) != 3 || got[0].name != "unittest.mock" || got[1].name != "mock" || got[2].name != "pytest_mock" {
+		t.Fatalf("uses = %+v", got)
+	}
+}
+
+func TestGoMocksMatchListedLibrariesAndSubpackages(t *testing.T) {
+	src := "package p\n\nimport (\n\t\"fmt\"\n\t\"github.com/golang/mock/gomock\"\n\tm \"github.com/stretchr/testify/mock\"\n\t\"github.com/stretchr/testify/require\"\n\t\"go.uber.org/mockingbird\"\n)\n"
+	got, failure := goMocks(repofile.File{Path: "p/p.go", Data: []byte(src)})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	if len(got) != 2 || got[0].name != "github.com/golang/mock" || got[0].line != 5 || got[1].name != "github.com/stretchr/testify/mock" || got[1].line != 6 {
 		t.Fatalf("uses = %+v", got)
 	}
 }

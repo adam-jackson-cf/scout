@@ -56,37 +56,11 @@ func byExt(exts ...string) selector {
 }
 
 func shellScript(root, rel string) bool {
-	switch path.Ext(rel) {
-	case ".sh", ".bash":
-		return true
-	case "":
-		return hasShellShebang(filepath.Join(root, rel))
+	if path.Ext(rel) != "" {
+		return check.ShellScript(rel, nil)
 	}
-	return false
-}
-
-func hasShellShebang(file string) bool {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return false
-	}
-	line, _, _ := strings.Cut(string(data), "\n")
-	if !strings.HasPrefix(line, "#!") {
-		return false
-	}
-	fields := strings.Fields(strings.TrimPrefix(line, "#!"))
-	if len(fields) == 0 {
-		return false
-	}
-	interp := path.Base(fields[0])
-	if interp == "env" && len(fields) > 1 {
-		interp = fields[len(fields)-1]
-	}
-	switch interp {
-	case "sh", "bash", "dash", "ksh":
-		return true
-	}
-	return false
+	data, err := os.ReadFile(filepath.Join(root, rel))
+	return err == nil && check.ShellScript(rel, data)
 }
 
 func selectFiles(r *check.Run, want selector) ([]string, error) {

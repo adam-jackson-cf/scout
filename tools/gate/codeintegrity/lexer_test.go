@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"scout/tools/gate/codeintegrity/repofile"
 )
 
 func bodies(src string, sx syntax) []string {
@@ -119,6 +121,8 @@ func TestDirectivesKeepToolCommentsOnly(t *testing.T) {
 		{Line: 9, Body: "nolint:errcheck // reason"},
 		{Line: 9, Body: "SPDX-License-Identifier: MIT"},
 		{Line: 9, Body: "markdownlint-disable MD013"},
+		{Line: 9, Body: "shellcheck disable=SC2053"},
+		{Line: 9, Body: "shellcheck source=scripts/sha256.sh"},
 		{Line: 9, Body: "vim: set ts=4 sw=4:"},
 		{Line: 9, Body: "vi: noai:ts=4:sw=4"},
 		{Line: 9, Body: "-*- mode: python -*-"},
@@ -134,12 +138,58 @@ func TestDirectivesKeepToolCommentsOnly(t *testing.T) {
 		{Line: 9, Body: "explain why noqa is here"},
 		{Line: 9, Body: "ex: see the note below"},
 		{Line: 9, Body: "TODO fix later"},
+		{Line: 9, Body: "shellcheck flags this loop"},
+		{Line: 9, Raw: "// Output: hello", Body: "Output: hello"},
 		{Line: 9, Raw: "// go:build linux", Body: "go:build linux"},
 	}
 	for _, c := range block {
 		if isDirective(c, goSource) {
 			t.Errorf("%+v treated as a directive", c)
 		}
+	}
+}
+
+func exampleFindings(t *testing.T, path, src string) []int {
+	t.Helper()
+	comments, err := goComments([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, f := range commentFindings(repofile.File{Path: path, Data: []byte(src)}, comments, goSource) {
+		lines = append(lines, f.Line)
+	}
+	return lines
+}
+
+func TestExampleOutputPassesOnlyInsideGoExampleFunctions(t *testing.T) {
+	src := "package p\n\nfunc ExampleTotal() {\n\tfmt.Println(1)\n\tfmt.Println(2)\n\t// Output:\n\t// 1\n\t// 2\n}\n\nfunc ExampleSet() {\n\t// Unordered output: a\n}\n\n// a later note\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{15}) {
+		t.Fatalf("in a test file want only the later note, got %v", got)
+	}
+	if got := exampleFindings(t, "p/p.go", src); len(got) != 5 {
+		t.Fatalf("outside test files every comment is added, got %v", got)
+	}
+}
+
+func TestOutputCommentsOutsideExamplesAreReported(t *testing.T) {
+	src := "package p\n\n// Output:\n// 1\n\nfunc TestTotal(t *testing.T) {\n\tt.Log(1)\n\t// Output:\n\t// 1\n}\n\nfunc ExampleTotal() {\n\t// Output: 1\n\tfmt.Println(1)\n\t// a note\n}\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{3, 4, 8, 9, 13, 15}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestOutputCommentsInFunctionsGoTestDoesNotRunAsExamplesAreReported(t *testing.T) {
+	src := "package p\n\nfunc Examplefoo() {\n\t// Output: 1\n}\n\nfunc ExampleTotal(x int) {\n\t// Output: 1\n}\n\nfunc ExampleSum() int {\n\t// Output: 1\n}\n\nfunc ExampleMap[K any]() {\n\t// Output: 1\n}\n\nfunc Example_lower() {\n\t// Output: 1\n}\n\nfunc Example() {\n\t// Output: 1\n}\n\nfunc ExampleT_M() {\n\t// Output: 1\n}\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{4, 8, 12, 16}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestBlockCommentExampleOutputPassesOnlyAsTheFinalExampleComment(t *testing.T) {
+	src := "package p\n\nfunc ExampleTotal() {\n\tfmt.Println(1)\n\t/* Output:\n\t1\n\t*/\n}\n\nfunc TestTotal(t *testing.T) {\n\t/* Output: 1 */\n}\n\nfunc ExampleSum() {\n\t/* Output: 1 */\n\tfmt.Println(1)\n\t// a note\n}\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{11, 15, 17}) {
+		t.Fatalf("got %v", got)
 	}
 }
 

@@ -30,6 +30,11 @@ func runTestHooks(r *check.Run) ([]check.Finding, error) {
 			out = append(out, markerFindings(c, f)...)
 		}
 	}
+	scripts, err := scriptMarkerFindings(c)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, scripts...)
 	out = append(out, testOnlySymbols(c)...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out, nil
