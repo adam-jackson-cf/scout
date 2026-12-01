@@ -124,7 +124,7 @@ func (l *listing) listAll(r *check.Run) (map[string]map[string]bool, error) {
 }
 
 func (l *listing) list(tags string) (map[string]bool, []check.Finding, error) {
-	args := []string{"test", "-json", "-list", "^(Test|Benchmark|Example|Fuzz)"}
+	args := []string{"test", "-json", "-list", "^Test"}
 	if tags != "" {
 		args = append(args, "-tags", tags)
 	}

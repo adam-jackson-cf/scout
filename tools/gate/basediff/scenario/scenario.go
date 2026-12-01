@@ -1,10 +1,9 @@
-package main
+package scenario
 
 import (
 	"bytes"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,32 +11,15 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"scout/tools/gate/check"
 )
 
-func main() { os.Exit(run(os.Args[1:])) }
-
-func run(args []string) int {
-	if _, err := check.IsolateGitEnv(); err != nil {
-		fmt.Fprintln(os.Stderr, "scenario:", err)
-		return 2
-	}
-	fl := flag.NewFlagSet("scenario", flag.ContinueOnError)
-	only := fl.String("only", "", "gate checks to run")
-	if err := fl.Parse(args); err != nil || fl.NArg() != 1 || *only == "" {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate/basediff/scenario --only NAME,... <fixture with base/ and head/>")
-		return 2
-	}
-	code, err := scenario(fl.Arg(0), *only)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "scenario:", err)
-		return 2
-	}
-	return code
+type Spec struct {
+	Gate    string
+	Fixture string
+	Only    string
 }
 
-func scenario(fixture, only string) (code int, err error) {
+func Run(s Spec) (code int, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
 	defer cancel()
 	root, err := os.Getwd()
@@ -53,10 +35,6 @@ func scenario(fixture, only string) (code int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	bin := filepath.Join(tmp, "gate")
-	if _, err := cmd(ctx, root, env, "go", "build", "-o", bin, "./tools/gate"); err != nil {
-		return 0, err
-	}
 	repo, err := initRepo(ctx, tmp, env, hooks)
 	if err != nil {
 		return 0, err
@@ -66,11 +44,11 @@ func scenario(fixture, only string) (code int, err error) {
 		return 0, err
 	}
 	sb := sandbox{repo: repo, env: env, proofs: proofs}
-	base, err := commitSides(ctx, sb, fixture)
+	base, err := commitSides(ctx, sb, s.Fixture)
 	if err != nil {
 		return 0, err
 	}
-	return runGate(ctx, bin, sb, base, only)
+	return runGate(ctx, s.Gate, sb, base, s.Only)
 }
 
 type sandbox struct {

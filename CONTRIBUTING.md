@@ -62,6 +62,14 @@ and that its canaries pass and fail as declared:
 go run ./tools/gate proofs
 ```
 
+Canaries that judge a change between two commits run through `scenario`, which
+commits a fixture's `base/` and `head/` folders to a scratch repository and runs
+`ci --only` there:
+
+```sh
+go run ./tools/gate scenario --only rename tools/gate/testdata/canary/rename/violating
+```
+
 Branch protection requires the `gate` and `proofs` statuses, not a review, so
 `.github/CODEOWNERS` is not a gate control. It stays because Scout itself reads
 it: its owners may override a finding when Scout assesses this repository (owner

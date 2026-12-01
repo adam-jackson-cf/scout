@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"scout/tools/gate/basediff"
+	"scout/tools/gate/basediff/scenario"
 	"scout/tools/gate/check"
 	"scout/tools/gate/codeintegrity"
 	"scout/tools/gate/featuremap"
@@ -45,11 +46,15 @@ func main() { os.Exit(run(os.Args[1:])) }
 type options struct {
 	mode, base, only, tier string
 	paths                  pathList
+	args                   []string
 }
+
+const usage = "usage: go run ./tools/gate commit|ci|run|proofs|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]\n" +
+	"       go run ./tools/gate scenario --only NAME,... <fixture with base/ and head/>"
 
 func parseArgs(args []string) (options, bool) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|run|proofs|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
+		fmt.Fprintln(os.Stderr, usage)
 		return options{}, false
 	}
 	o := options{mode: args[0]}
@@ -61,8 +66,12 @@ func parseArgs(args []string) (options, bool) {
 	if err := fs.Parse(args[1:]); err != nil {
 		return o, false
 	}
+	o.args = fs.Args()
 	if o.mode == "list" {
 		return o, true
+	}
+	if o.mode == "scenario" {
+		return o, scenarioArgs(o)
 	}
 	switch check.Mode(o.mode) {
 	case check.Commit, check.CI, check.RunTier, check.Proofs:
@@ -77,6 +86,28 @@ func parseArgs(args []string) (options, bool) {
 	return o, true
 }
 
+func scenarioArgs(o options) bool {
+	if o.only == "" || len(o.args) != 1 || o.base != "" || o.tier != "" || len(o.paths) > 0 {
+		fmt.Fprintln(os.Stderr, usage)
+		return false
+	}
+	return true
+}
+
+func runScenario(o options) int {
+	gate, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gate: scenario:", err)
+		return 2
+	}
+	code, err := scenario.Run(scenario.Spec{Gate: gate, Fixture: o.args[0], Only: o.only})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gate: scenario:", err)
+		return 2
+	}
+	return code
+}
+
 func run(args []string) int {
 	index, err := check.IsolateGitEnv()
 	if err != nil {
@@ -86,6 +117,9 @@ func run(args []string) int {
 	o, ok := parseArgs(args)
 	if !ok {
 		return 2
+	}
+	if o.mode == "scenario" {
+		return runScenario(o)
 	}
 	checks := registry()
 	if o.mode == "list" {
