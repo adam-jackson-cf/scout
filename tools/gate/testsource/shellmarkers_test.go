@@ -65,3 +65,12 @@ func TestExplicitShellFileIsJudgedForTestMarkers(t *testing.T) {
 		t.Fatalf("go files %v, findings %v", goFiles, found)
 	}
 }
+
+func TestShellMarkerCommandPrefixAssignmentDoesNotHideLaterReads(t *testing.T) {
+	src := "APP_TEST_MODE=off run\necho \"$APP_TEST_MODE\"\necho UNIT_TEST=1\necho \"$UNIT_TEST\"\nif true; then RUN_TESTS=1; fi\necho \"$RUN_TESTS\"\n"
+	got := shellMarkerReads([]byte(src))
+	want := []shellMarker{{line: 2, name: "APP_TEST_MODE"}, {line: 4, name: "UNIT_TEST"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

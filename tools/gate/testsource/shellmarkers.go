@@ -11,9 +11,11 @@ import (
 )
 
 var (
-	shellRead   = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
-	shellAssign = []*regexp.Regexp{
-		regexp.MustCompile(`(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)\+?=`),
+	shellRead       = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+	shellAssignWord = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\+?=`)
+	shellDeclare    = map[string]bool{"export": true, "local": true, "readonly": true, "declare": true, "typeset": true}
+	shellReserved   = map[string]bool{"then": true, "do": true, "else": true, "elif": true, "if": true, "while": true, "until": true, "{": true, "}": true, "!": true}
+	shellAssign     = []*regexp.Regexp{
 		regexp.MustCompile(`\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b`),
 		regexp.MustCompile(`\bread\s+(?:-\w+\s+)*([A-Za-z_][A-Za-z0-9_]*)`),
 	}
@@ -73,13 +75,33 @@ func shellMarkerReads(src []byte) []shellMarker {
 
 func shellAssignments(code []byte) []shellAssignment {
 	var out []shellAssignment
-	for i, re := range shellAssign {
+	for _, cmd := range shellCommands(code) {
+		out = append(out, persistentAssignments(code, cmd)...)
+	}
+	for _, re := range shellAssign {
 		for _, m := range re.FindAllSubmatchIndex(code, -1) {
-			end := m[1]
-			if i == 0 {
-				end = assignmentEnd(code, m[1])
-			}
-			out = append(out, shellAssignment{name: string(code[m[2]:m[3]]), end: end})
+			out = append(out, shellAssignment{name: string(code[m[2]:m[3]]), end: m[1]})
+		}
+	}
+	return out
+}
+
+func persistentAssignments(code []byte, words []shellWord) []shellAssignment {
+	for len(words) > 0 && shellReserved[words[0].text(code)] {
+		words = words[1:]
+	}
+	declared := len(words) > 0 && shellDeclare[words[0].text(code)]
+	if declared {
+		words = words[1:]
+	}
+	var out []shellAssignment
+	for _, w := range words {
+		m := shellAssignWord.FindStringSubmatch(w.text(code))
+		switch {
+		case m != nil:
+			out = append(out, shellAssignment{name: m[1], end: w.end})
+		case !declared:
+			return nil
 		}
 	}
 	return out
@@ -94,17 +116,54 @@ func assignedBefore(assignments []shellAssignment, name string, at int) bool {
 	return false
 }
 
+type shellWord struct {
+	start int
+	end   int
+}
+
+func (w shellWord) text(code []byte) string { return string(code[w.start:w.end]) }
+
+func shellSeparator(c byte) bool {
+	return bytes.IndexByte([]byte("\n;&|()"), c) >= 0
+}
+
+func shellCommands(code []byte) [][]shellWord {
+	var out [][]shellWord
+	var cur []shellWord
+	for i := 0; i < len(code); {
+		switch c := code[i]; {
+		case c == ' ' || c == '\t':
+			i++
+		case shellSeparator(c):
+			if len(cur) > 0 {
+				out, cur = append(out, cur), nil
+			}
+			i++
+		default:
+			end := shellWordEnd(code, i)
+			cur = append(cur, shellWord{start: i, end: end})
+			i = end
+		}
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
 type wordScan struct {
 	depth int
 	quote byte
+	prev  byte
 }
 
-func assignmentEnd(code []byte, i int) int {
+func shellWordEnd(code []byte, i int) int {
 	var w wordScan
 	for ; i < len(code); i++ {
 		if w.ends(code[i]) {
 			return i
 		}
+		w.prev = code[i]
 	}
 	return len(code)
 }
@@ -117,15 +176,23 @@ func (w *wordScan) ends(c byte) bool {
 		}
 	case c == '"' || c == '\'':
 		w.quote = c
-	case c == '(' || c == '{':
-		w.depth++
-	case c == ')' || c == '}':
-		w.depth--
-		return w.depth < 0
+	case w.nests(c):
 	default:
-		return w.depth == 0 && bytes.IndexByte([]byte(" \t\n;&|"), c) >= 0
+		return w.depth == 0 && (c == ' ' || c == '\t' || shellSeparator(c))
 	}
 	return false
+}
+
+func (w *wordScan) nests(c byte) bool {
+	switch {
+	case (c == '(' || c == '{') && (w.prev == '$' || w.depth > 0):
+		w.depth++
+	case (c == ')' || c == '}') && w.depth > 0:
+		w.depth--
+	default:
+		return false
+	}
+	return true
 }
 
 type shellLexer struct {
