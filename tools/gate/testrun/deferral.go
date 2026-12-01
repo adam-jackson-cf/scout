@@ -15,12 +15,12 @@ import (
 const (
 	deferralRule  = "TEST.tier-selectors"
 	deferralCheck = "test.deferral"
-	reasonRule    = "a deferral reason names the job that runs the test (the word job or workflow) and either the budget it breaks (the word budget, time limit or timeout, or a duration such as 30s or 15 minutes) or the environment it needs (needs, requires or environment) and the point that lacks it (lacks, without, missing, unavailable or has no)"
+	reasonRule    = "a deferral reason names the job that runs the test (the word job or workflow) and either the budget it breaks (breaks, exceeds, over, beyond or too slow for, followed in the same clause by budget, time limit, timeout or a duration such as 30 s, or the budget is exceeded or broken) or the environment it needs (needs, requires or environment) and the point that lacks it (lacks, without, missing, unavailable or has no)"
 )
 
 var (
 	reasonJob     = regexp.MustCompile(`(?i)\b(job|workflow)s?\b`)
-	reasonBudget  = regexp.MustCompile(`(?i)\bbudget\b|\btime ?limit\b|\btimeout\b|\b\d+(\.\d+)?\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hours?)\b`)
+	reasonBudget  = regexp.MustCompile(`(?i)\b(breaks?|breaking|broke|exceeds?|exceeded|exceeding|over|beyond|too slow for)\b[^.;]{0,60}?(\bbudget\b|\btime ?limit\b|\btimeout\b|\b\d+(\.\d+)?\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hours?)\b)|\b(budget|time ?limit|timeout)\s+(is|are|was|gets)\s+(exceeded|broken)\b`)
 	reasonNeeds   = regexp.MustCompile(`(?i)\b(needs?|requires?|environment)\b`)
 	reasonLacking = regexp.MustCompile(`(?i)\b(lacks?|without|missing|unavailable|has no|have no)\b`)
 )

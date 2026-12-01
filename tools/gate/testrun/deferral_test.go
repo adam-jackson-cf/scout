@@ -119,6 +119,10 @@ func TestDeferralReasonNamesAJobAndABudgetOrMissingEnvironment(t *testing.T) {
 		{"runs in the gate job", false},
 		{"too slow; breaks the 30 s budget", false},
 		{"runs in the later job; needs Postgres", false},
+		{"runs in the gate job; fits within the 30 s budget", false},
+		{"runs in the gate job; has no budget to break", false},
+		{"exceeds the 30 s T1 budget in the gate job", true},
+		{"runs in the later job; the 30 s budget is exceeded", true},
 	} {
 		fs := deferralFindings(deferralRun(t, approvalWith("a/slow_test.go::TestSlow", "2999-12-31", "test.deferral", tc.reason)), deferredCollection("boundary && deferred"))
 		if got := len(fs) == 0; got != tc.valid {
