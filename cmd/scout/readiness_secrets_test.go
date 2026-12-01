@@ -25,8 +25,8 @@ blocking:
 `)
 	gitIn(t, root, "add", "-f", ".scout/policy.yaml")
 	gitIn(t, root, "commit", "-qm", "policy")
-	raw, _ := captureStdout(t, func() int {
-		return readiness(boundedTestContext(t), []string{"--root", root, "--family", "architecture", "--json"})
+	raw, _ := captureStdout(t, func(c cli) int {
+		return c.readiness(boundedTestContext(t), []string{"--root", root, "--family", "architecture", "--json"})
 	})
 	var reply struct {
 		Result struct {

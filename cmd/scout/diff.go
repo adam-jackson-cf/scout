@@ -13,9 +13,9 @@ import (
 
 // diff gates a pull request: head issues are attributed against the merge
 // base, policy read from the base ref decides which introduced issues block.
-func diff(ctx context.Context, args []string) int {
+func (c cli) diff(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("diff", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var base, head, summary, actor, text, remote, branch string
 	var fork, noEgress bool
 	set.StringVar(&base, "base", "", "base ref (required)")
@@ -32,7 +32,7 @@ func diff(ctx context.Context, args []string) int {
 	}
 	cfg := engine.DiffConfig{
 		Config:  engine.Config{Root: flags.root, ClawpatchBinary: flags.binary, Provider: providerConfig(false)},
-		BaseRef: base, HeadRef: head, OverrideActor: actor, OverrideText: text, Log: os.Stderr, JevKey: jevKey(), Fork: fork, NoEgress: noEgress,
+		BaseRef: base, HeadRef: head, OverrideActor: actor, OverrideText: text, Log: flags.stderr, JevKey: jevKey(), Fork: fork, NoEgress: noEgress,
 	}
 	if remote != "" {
 		cfg.Baseline = func(ctx context.Context) (*engine.BaseState, error) {
@@ -62,7 +62,7 @@ func diff(ctx context.Context, args []string) int {
 		}
 	}
 	if !flags.json {
-		return printStdout(text, report.Gate.ExitCode)
+		return flags.printStdout(text, report.Gate.ExitCode)
 	}
 	return emit(flags, report.Gate.Status, report.Gate.ExitCode, report, nil)
 }

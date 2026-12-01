@@ -16,11 +16,11 @@ import (
 	"scout/internal/policy"
 )
 
-func decisionsCmd(ctx context.Context, args []string) int {
+func (c cli) decisionsCmd(ctx context.Context, args []string) int {
 	if len(args) == 0 || args[0] != "orderflip" {
-		return emit(nil, "unavailable", exitUnavailable, nil, errors.New("usage: scout decisions orderflip --question merge.which_area --units <file.jsonl> [--json]"))
+		return emit(&commonFlags{cli: c}, "unavailable", exitUnavailable, nil, errors.New("usage: scout decisions orderflip --question merge.which_area --units <file.jsonl> [--json]"))
 	}
-	return orderflipCmd(ctx, args[1:])
+	return c.orderflipCmd(ctx, args[1:])
 }
 
 type flipMeasurement struct {
@@ -98,9 +98,9 @@ func flipSummary(report flipMeasurement, question, model string) string {
 	return fmt.Sprintf("%s (%s)\nflip rate: %s\nmeasured: %d; unmeasured: %d; flipped: %d\nmax probability shift: %g\ncost USD: %g\n", question, model, rate, report.Measured, report.Unmeasured, report.Flipped, report.MaxShift, report.CostUSD)
 }
 
-func orderflipCmd(ctx context.Context, args []string) int {
+func (c cli) orderflipCmd(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("decisions orderflip", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var question, path string
 	set.StringVar(&question, "question", "", "Choice question id")
 	set.StringVar(&path, "units", "", "JSONL units with id and bounded association state including catalogue")
@@ -122,14 +122,14 @@ func orderflipCmd(ctx context.Context, args []string) int {
 	if err != nil {
 		return refuse(err)
 	}
-	report, err := measureFlips(ctx, &decisions.Client{Key: key}, question, consent.Model, inputs)
+	report, err := measureFlips(ctx, flags.jevClient(key), question, consent.Model, inputs)
 	if err != nil {
 		return refuse(err)
 	}
 	if flags.json {
 		return emit(flags, "complete", exitComplete, report, nil)
 	}
-	return printStdout(flipSummary(report, question, consent.Model), exitComplete)
+	return flags.printStdout(flipSummary(report, question, consent.Model), exitComplete)
 }
 
 type flipCatalogueEntry struct {

@@ -23,8 +23,8 @@ func guardCLIAssessArgs(root, binary string) []string {
 
 func guardCLIReadiness(t *testing.T, root string) []byte {
 	t.Helper()
-	text, _ := captureStdout(t, func() int {
-		return readiness(boundedTestContext(t), strings.Fields("--root "+root+" --family architecture --json"))
+	text, _ := captureStdout(t, func(c cli) int {
+		return c.readiness(boundedTestContext(t), strings.Fields("--root "+root+" --family architecture --json"))
 	})
 	raw := []byte(text)
 	var payload map[string]any
@@ -149,7 +149,7 @@ func TestAssociationGuardOutputAnnotationKeepsAssignments(t *testing.T) {
 	// The architecture scanner boundary is local and inert; the guard must
 	// flag the exported assignment rows even when the association lane is off.
 	binary := inertArchitectureBoundary(t, root)
-	text, _ := captureStdout(t, func() int { return run(boundedTestContext(t), guardCLIAssessArgs(root, binary)) })
+	text, _ := captureStdout(t, func(c cli) int { return c.run(boundedTestContext(t), guardCLIAssessArgs(root, binary)) })
 	raw := []byte(text)
 	var output struct {
 		Error  string `json:"error"`

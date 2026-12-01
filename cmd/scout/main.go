@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"scout/internal/artifacts"
 	"scout/internal/clawpatch"
 	"scout/internal/contextual"
+	"scout/internal/decisions"
 	"scout/internal/domain"
 	"scout/internal/engine"
 	"scout/internal/issues"
@@ -45,14 +47,29 @@ func (s *stringsFlag) Set(value string) error {
 	return nil
 }
 
+type cli struct {
+	stdout      io.Writer
+	stderr      io.Writer
+	jevEndpoint string
+}
+
+func standardCLI() cli {
+	return cli{stdout: os.Stdout, stderr: os.Stderr, jevEndpoint: decisions.DefaultEndpoint}
+}
+
+func (c cli) jevClient(key string) *decisions.Client {
+	return &decisions.Client{Endpoint: c.jevEndpoint, Key: key}
+}
+
 type commonFlags struct {
+	cli
 	root   string
 	binary string
 	json   bool
 }
 
-func common(set *flag.FlagSet) *commonFlags {
-	flags := &commonFlags{}
+func (c cli) common(set *flag.FlagSet) *commonFlags {
+	flags := &commonFlags{cli: c}
 	set.StringVar(&flags.root, "root", ".", "repository root")
 	set.StringVar(&flags.binary, "clawpatch", os.Getenv("SCOUT_CLAWPATCH_BINARY"), "absolute pinned Clawpatch dist/cli.js")
 	set.BoolVar(&flags.json, "json", false, "emit machine-readable JSON")
@@ -97,83 +114,84 @@ func emit(flags *commonFlags, status string, code int, result any, err error) in
 	if err != nil {
 		reply.Error = sanitized(err.Error())
 	}
-	if flags != nil && flags.json {
-		if encodeErr := json.NewEncoder(os.Stdout).Encode(reply); encodeErr != nil {
+	if flags.json {
+		if encodeErr := json.NewEncoder(flags.stdout).Encode(reply); encodeErr != nil {
 			return exitUnavailable
 		}
 	} else if err != nil {
-		fmt.Fprintln(os.Stderr, "scout:", reply.Error)
+		_, _ = fmt.Fprintln(flags.stderr, "scout:", reply.Error)
 	} else if result != nil {
 		encoded, marshalErr := json.MarshalIndent(reply, "", "  ")
 		if marshalErr != nil {
-			fmt.Fprintln(os.Stderr, "scout:", marshalErr)
+			_, _ = fmt.Fprintln(flags.stderr, "scout:", marshalErr)
 			return exitUnavailable
 		}
-		if _, writeErr := fmt.Fprintln(os.Stdout, string(encoded)); writeErr != nil {
+		if _, writeErr := fmt.Fprintln(flags.stdout, string(encoded)); writeErr != nil {
 			return exitUnavailable
 		}
 	}
 	return code
 }
 
-func printStdout(text string, code int) int {
-	if _, err := fmt.Fprint(os.Stdout, text); err != nil {
-		fmt.Fprintln(os.Stderr, "scout:", sanitized(err.Error()))
+func (c cli) printStdout(text string, code int) int {
+	if _, err := fmt.Fprint(c.stdout, text); err != nil {
+		_, _ = fmt.Fprintln(c.stderr, "scout:", sanitized(err.Error()))
 		return exitUnavailable
 	}
 	return code
 }
 
-func closeStore(store *state.Store) {
+func (c cli) closeStore(store *state.Store) {
 	if err := store.Close(); err != nil {
-		fmt.Fprintln(os.Stderr, "scout: close state store:", sanitized(err.Error()))
+		_, _ = fmt.Fprintln(c.stderr, "scout: close state store:", sanitized(err.Error()))
 	}
 }
 
 // commands is the dispatch table; the usage line is generated from it.
 var commands = []struct {
 	name string
-	run  func(context.Context, []string) int
+	run  func(cli, context.Context, []string) int
 }{
-	{"init", initCmd},
-	{"readiness", readiness},
-	{"assess", assess},
-	{"diff", diff},
-	{"issues", listIssues},
-	{"issue", showIssue},
-	{"mapping", mapping},
-	{"map", mapCmd},
-	{"areas", areasCmd},
-	{"coverage", coverage},
-	{"triage", triage},
-	{"decisions", decisionsCmd},
-	{"signals", signalsCmd},
-	{"export", exportCmd},
-	{"import", importCmd},
-	{"state", stateCmd},
-	{"serve", serve},
+	{"init", cli.initCmd},
+	{"readiness", cli.readiness},
+	{"assess", cli.assess},
+	{"diff", cli.diff},
+	{"issues", cli.listIssues},
+	{"issue", cli.showIssue},
+	{"mapping", cli.mapping},
+	{"map", cli.mapCmd},
+	{"areas", cli.areasCmd},
+	{"coverage", cli.coverage},
+	{"triage", cli.triage},
+	{"decisions", cli.decisionsCmd},
+	{"signals", cli.signalsCmd},
+	{"export", cli.exportCmd},
+	{"import", cli.importCmd},
+	{"state", cli.stateCmd},
+	{"serve", cli.serve},
 }
 
-func main() { os.Exit(run(context.Background(), os.Args[1:])) }
-func run(ctx context.Context, args []string) int {
+func main()                                      { os.Exit(run(context.Background(), os.Args[1:])) }
+func run(ctx context.Context, args []string) int { return standardCLI().run(ctx, args) }
+func (c cli) run(ctx context.Context, args []string) int {
 	if len(args) == 0 {
 		names := make([]string, len(commands))
 		for index, command := range commands {
 			names[index] = command.name
 		}
-		fmt.Fprintf(os.Stderr, "usage: scout <%s> [flags]\n", strings.Join(names, "|"))
+		_, _ = fmt.Fprintf(c.stderr, "usage: scout <%s> [flags]\n", strings.Join(names, "|"))
 		return exitUnavailable
 	}
 	for _, command := range commands {
 		if command.name == args[0] {
-			return command.run(ctx, args[1:])
+			return command.run(c, ctx, args[1:])
 		}
 	}
-	fmt.Fprintf(os.Stderr, "unknown Scout command %q\n", args[0])
+	_, _ = fmt.Fprintf(c.stderr, "unknown Scout command %q\n", args[0])
 	return exitUnavailable
 }
 func parse(set *flag.FlagSet, args []string, flags *commonFlags) bool {
-	set.SetOutput(os.Stderr)
+	set.SetOutput(flags.stderr)
 	if err := set.Parse(args); err != nil {
 		emit(flags, "unavailable", exitUnavailable, nil, err)
 		return false
@@ -288,7 +306,7 @@ func assessInputs(flags *commonFlags, opts *assessFlags) (engine.Config, policy.
 	if err != nil {
 		return engine.Config{}, policy.Policy{}, engine.Options{}, err
 	}
-	associationOpts, trigger, err := associationOptions(pol, opts.from, opts.to, opts.fork, opts.noEgress)
+	associationOpts, trigger, err := flags.associationOptions(pol, opts.from, opts.to, opts.fork, opts.noEgress)
 	if err != nil {
 		return engine.Config{}, policy.Policy{}, engine.Options{}, err
 	}
@@ -299,9 +317,9 @@ func assessInputs(flags *commonFlags, opts *assessFlags) (engine.Config, policy.
 	return cfg, pol, engine.Options{Scope: scope, ForceFull: opts.full, Exclusions: opts.excludes, Trigger: trigger, Measures: measureOpts, Association: &associationOpts}, nil
 }
 
-func assess(ctx context.Context, args []string) int {
+func (c cli) assess(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("assess", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	opts := registerAssessFlags(set)
 	if !parse(set, args, flags) {
 		return exitUnavailable
@@ -339,9 +357,9 @@ type capability struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-func readiness(ctx context.Context, args []string) int {
+func (c cli) readiness(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("readiness", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	shadowOpts := registerShadowFlags(set)
 	var kind, from, to string
 	var paths, families, excludes stringsFlag
@@ -460,9 +478,9 @@ func filterIssues(ctx context.Context, store *state.Store, all []domain.Issue, f
 	return filtered, nil
 }
 
-func listIssues(ctx context.Context, args []string) int {
+func (c cli) listIssues(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("issues", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var filter issueFilter
 	set.StringVar(&filter.status, "status", "", "issue state")
 	set.StringVar(&filter.minSeverity, "min-severity", "", "minimum severity")
@@ -480,7 +498,7 @@ func listIssues(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	all, err := store.ListIssues(ctx)
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
@@ -503,9 +521,9 @@ func hasMatchingObservation(observations []domain.Observation, runID string, fam
 	}
 	return false
 }
-func showIssue(ctx context.Context, args []string) int {
+func (c cli) showIssue(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("issue", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var id, runID string
 	set.StringVar(&id, "id", "", "issue ID")
 	set.StringVar(&runID, "run", "", "include run evidence")
@@ -519,7 +537,7 @@ func showIssue(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	issue, err := store.LoadIssue(ctx, id)
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
@@ -547,9 +565,9 @@ func showIssue(ctx context.Context, args []string) int {
 		Observations []domain.Observation `json:"observations"`
 	}{issue, run, associated}, nil)
 }
-func mapping(ctx context.Context, args []string) int {
+func (c cli) mapping(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("mapping", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var listAreas, listUnowned bool
 	set.BoolVar(&listAreas, "areas", false, "list area labels")
 	set.BoolVar(&listUnowned, "unowned", false, "list directory scopes of files no heuristic feature owns")
@@ -587,9 +605,9 @@ func mapping(ctx context.Context, args []string) int {
 	}
 	return emit(flags, "complete", exitComplete, output, nil)
 }
-func coverage(ctx context.Context, args []string) int {
+func (c cli) coverage(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("coverage", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var runID string
 	set.StringVar(&runID, "run", "", "run ID (default latest)")
 	if !parse(set, args, flags) {
@@ -599,7 +617,7 @@ func coverage(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	var run domain.Run
 	if runID == "" {
 		run, err = store.LatestRecordedRun(ctx)
@@ -701,9 +719,9 @@ func applyTriage(ctx context.Context, store *state.Store, req triageRequest) (do
 	return store.TriageIssueWithEvidence(ctx, state.Triage{IssueID: req.id, State: req.desired, Owner: req.owner, DispositionReason: req.disposition, Actor: req.actor, Reason: req.reason}, []domain.SafeArtifactRef{artifact})
 }
 
-func triage(ctx context.Context, args []string) int {
+func (c cli) triage(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("triage", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var opts triageFlags
 	set.StringVar(&opts.id, "id", "", "issue ID")
 	set.StringVar(&opts.status, "state", "", "investigating|accepted|false_positive|wont_fix")
@@ -725,7 +743,7 @@ func triage(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	issue, err := applyTriage(ctx, store, req)
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
@@ -774,15 +792,15 @@ func listenLoopback(address string) (net.Listener, error) {
 
 func announceServing(flags *commonFlags, address string) error {
 	if flags.json {
-		return json.NewEncoder(os.Stdout).Encode(outcome{Status: "serving", ExitCode: exitComplete, Result: map[string]string{"address": address}})
+		return json.NewEncoder(flags.stdout).Encode(outcome{Status: "serving", ExitCode: exitComplete, Result: map[string]string{"address": address}})
 	}
-	_, err := fmt.Fprintln(os.Stdout, "Scout read-only web:", address)
+	_, err := fmt.Fprintln(flags.stdout, "Scout read-only web:", address)
 	return err
 }
 
-func serve(ctx context.Context, args []string) int {
+func (c cli) serve(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("serve", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var address string
 	set.StringVar(&address, "listen", "127.0.0.1:8347", "loopback address")
 	if !parse(set, args, flags) {
@@ -795,7 +813,7 @@ func serve(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	listener, err := listenLoopback(address)
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)

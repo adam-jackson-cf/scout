@@ -65,7 +65,7 @@ func consentRepo(t *testing.T, initFlags ...string) string {
 	writeRepoFile(t, root, "pkg/a.py", complexFn("a", 3))
 	writeRepoFile(t, root, "pyproject.toml", "[project]\nname = \"demo\"\nrequires-python = \">=3.11\"\n\n[project.scripts]\ndemo = \"pkg.a:a\"\n")
 	if len(initFlags) > 0 {
-		if code := runInit(initArgs(root, initFlags...), strings.NewReader(""), os.Stderr); code != exitComplete {
+		if code := standardCLI().runInit(initArgs(root, initFlags...), strings.NewReader(""), os.Stderr); code != exitComplete {
 			t.Fatalf("init exit %d", code)
 		}
 	}

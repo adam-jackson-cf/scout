@@ -81,7 +81,7 @@ func TestHeadPolicyUnreadableHeadIsAnError(t *testing.T) {
 }
 
 func TestAssessRejectsBothPRMetadataSources(t *testing.T) {
-	code := assess(t.Context(), []string{"--root", t.TempDir(), "--pr-metadata", "x.json", "--fetch-pr-metadata", "--pr-repo", "o/r"})
+	code := standardCLI().assess(t.Context(), []string{"--root", t.TempDir(), "--pr-metadata", "x.json", "--fetch-pr-metadata", "--pr-repo", "o/r"})
 	if code != exitUnavailable {
 		t.Fatalf("exit = %d, want %d", code, exitUnavailable)
 	}

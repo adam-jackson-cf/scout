@@ -24,9 +24,10 @@ func headPolicy(root string) (policy.Policy, error) {
 // and the health with the decisions lane applied. Consent comes from pol, the
 // policy committed at HEAD.
 func rankAssessment(ctx context.Context, flags *commonFlags, pol policy.Policy, result engine.Result, verdict engine.GateOutput) (engine.Ranking, []domain.LaneHealth, error) {
+	key := jevKey()
 	ranking, health, err := engine.RankingOf(ctx, engine.RankingInput{
 		Issues: verdict.Issues, Root: flags.root, RunID: result.Run.RunID, Trigger: domain.TriggerPush,
-		Policy: pol.Decisions(), Key: jevKey(), ReadThresholds: engine.CommittedThresholds(flags.root, "HEAD"),
+		Policy: pol.Decisions(), Key: key, Client: flags.jevClient(key), ReadThresholds: engine.CommittedThresholds(flags.root, "HEAD"),
 	})
 	if err != nil {
 		return engine.Ranking{}, nil, err

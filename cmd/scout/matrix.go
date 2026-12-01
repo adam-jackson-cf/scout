@@ -17,5 +17,5 @@ func readinessMatrix(ctx context.Context, flags *commonFlags, cfg engine.Config)
 	if flags.json {
 		return emit(flags, "complete", exitComplete, matrix, nil)
 	}
-	return printStdout(matrix.Render(), exitComplete)
+	return flags.printStdout(matrix.Render(), exitComplete)
 }

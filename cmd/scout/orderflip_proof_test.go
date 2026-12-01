@@ -9,14 +9,12 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"scout/internal/decisions"
 	"scout/internal/decisions/orderflip"
 )
 
@@ -53,7 +51,7 @@ func writeFlipAnswer(t *testing.T, w io.Writer, chosen string) {
 	}
 }
 
-func flipServer(t *testing.T, fail bool) *atomic.Int64 {
+func flipServer(t *testing.T, fail bool) jevFixture {
 	t.Helper()
 	calls := new(atomic.Int64)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,33 +92,16 @@ func flipServer(t *testing.T, fail bool) *atomic.Int64 {
 		writeFlipAnswer(t, w, chosen)
 	}))
 	t.Cleanup(server.Close)
-	target, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := http.DefaultTransport
-	http.DefaultTransport = associationRoundTripper(func(r *http.Request) (*http.Response, error) {
-		if r.URL.String() != decisions.DefaultEndpoint {
-			return nil, fmt.Errorf("unexpected destination")
-		}
-		local := r.Clone(r.Context())
-		copied := *r.URL
-		local.URL = &copied
-		local.URL.Scheme = target.Scheme
-		local.URL.Host = target.Host
-		return original.RoundTrip(local)
-	})
-	t.Cleanup(func() { http.DefaultTransport = original })
-	return calls
+	return jevFixture{calls: calls, endpoint: server.URL}
 }
 
-func flipCommand(t *testing.T, root, path, question string, asJSON bool) (string, int) {
+func (j jevFixture) flipCommand(t *testing.T, root, path, question string, asJSON bool) (string, int) {
 	t.Helper()
 	args := strings.Fields("decisions orderflip --root " + root + " --units " + path + " --question " + question)
 	if asJSON {
 		args = append(args, "--json")
 	}
-	return captureStdout(t, func() int { return run(t.Context(), args) })
+	return j.capture(t, args)
 }
 
 func flipResult(t *testing.T, text string) (orderflip.Report, float64) {
@@ -161,56 +142,56 @@ func assertFlipRowChoice(t *testing.T, i int, row orderflip.UnitReport) {
 }
 
 func TestOrderflipCLIExactMeasurement(t *testing.T) {
-	calls := flipServer(t, false)
+	jev := flipServer(t, false)
 	t.Setenv("OPENROUTER_API_KEY", "fixture")
 	root, path := flipRepo(t, true), flipUnits(t)
-	text, code := flipCommand(t, root, path, "merge.which_area", true)
+	text, code := jev.flipCommand(t, root, path, "merge.which_area", true)
 	report, shift := flipResult(t, text)
-	if code != 0 || calls.Load() != 6 || !exactFlipReport(report, shift) {
-		t.Fatalf("code %d calls %d report %+v shift %v output %s", code, calls.Load(), report, shift, text)
+	if code != 0 || jev.calls.Load() != 6 || !exactFlipReport(report, shift) {
+		t.Fatalf("code %d calls %d report %+v shift %v output %s", code, jev.calls.Load(), report, shift, text)
 	}
 	for i, row := range report.Reports {
 		assertFlipRow(t, i, row)
 	}
-	summary, code := flipCommand(t, root, path, "merge.which_area", false)
+	summary, code := jev.flipCommand(t, root, path, "merge.which_area", false)
 	if code != 0 || !strings.Contains(summary, "flip rate: 0.333333") || !strings.Contains(summary, "measured: 3") || !strings.Contains(summary, "max probability shift: 0.5") {
 		t.Fatalf("summary %q code %d", summary, code)
 	}
 }
 
 func TestOrderflipCLIFailureExcluded(t *testing.T) {
-	calls := flipServer(t, true)
+	jev := flipServer(t, true)
 	t.Setenv("OPENROUTER_API_KEY", "fixture")
-	text, code := flipCommand(t, flipRepo(t, true), flipUnits(t), "merge.which_area", true)
+	text, code := jev.flipCommand(t, flipRepo(t, true), flipUnits(t), "merge.which_area", true)
 	report, _ := flipResult(t, text)
-	if code != 0 || calls.Load() != 6 || report.Measured != 2 || report.Unmeasured != 1 || report.FlipRate == nil || *report.FlipRate != .5 || report.Reports[2].Failure == "" || report.Reports[2].ChoiceA != "" || math.Abs(report.CostUSD-.5) > 1e-12 {
-		t.Fatalf("code %d calls %d report %+v", code, calls.Load(), report)
+	if code != 0 || jev.calls.Load() != 6 || report.Measured != 2 || report.Unmeasured != 1 || report.FlipRate == nil || *report.FlipRate != .5 || report.Reports[2].Failure == "" || report.Reports[2].ChoiceA != "" || math.Abs(report.CostUSD-.5) > 1e-12 {
+		t.Fatalf("code %d calls %d report %+v", code, jev.calls.Load(), report)
 	}
 }
 
 func TestOrderflipCLINoKey(t *testing.T) {
-	calls := flipServer(t, false)
+	jev := flipServer(t, false)
 	t.Setenv("OPENROUTER_API_KEY", "")
-	text, code := flipCommand(t, flipRepo(t, true), flipUnits(t), "merge.which_area", true)
-	if code != exitUnavailable || calls.Load() != 0 || !strings.Contains(text, "no jev key") {
-		t.Fatalf("code %d calls %d output %s", code, calls.Load(), text)
+	text, code := jev.flipCommand(t, flipRepo(t, true), flipUnits(t), "merge.which_area", true)
+	if code != exitUnavailable || jev.calls.Load() != 0 || !strings.Contains(text, "no jev key") {
+		t.Fatalf("code %d calls %d output %s", code, jev.calls.Load(), text)
 	}
 }
 
 func TestOrderflipCLINoAcknowledgement(t *testing.T) {
-	calls := flipServer(t, false)
+	jev := flipServer(t, false)
 	t.Setenv("OPENROUTER_API_KEY", "fixture")
-	text, code := flipCommand(t, flipRepo(t, false), flipUnits(t), "merge.which_area", true)
-	if code != exitUnavailable || calls.Load() != 0 || !strings.Contains(text, "egress_acknowledged") {
-		t.Fatalf("code %d calls %d output %s", code, calls.Load(), text)
+	text, code := jev.flipCommand(t, flipRepo(t, false), flipUnits(t), "merge.which_area", true)
+	if code != exitUnavailable || jev.calls.Load() != 0 || !strings.Contains(text, "egress_acknowledged") {
+		t.Fatalf("code %d calls %d output %s", code, jev.calls.Load(), text)
 	}
 }
 
 func TestOrderflipCLIRefusesNonChoice(t *testing.T) {
-	calls := flipServer(t, false)
+	jev := flipServer(t, false)
 	t.Setenv("OPENROUTER_API_KEY", "fixture")
-	text, code := flipCommand(t, flipRepo(t, true), flipUnits(t), "merge.covered", true)
-	if code != exitUnavailable || calls.Load() != 0 || !strings.Contains(text, "only a Choice") {
-		t.Fatalf("code %d calls %d output %s", code, calls.Load(), text)
+	text, code := jev.flipCommand(t, flipRepo(t, true), flipUnits(t), "merge.covered", true)
+	if code != exitUnavailable || jev.calls.Load() != 0 || !strings.Contains(text, "only a Choice") {
+		t.Fatalf("code %d calls %d output %s", code, jev.calls.Load(), text)
 	}
 }

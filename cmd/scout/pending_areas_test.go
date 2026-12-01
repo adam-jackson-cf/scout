@@ -60,7 +60,7 @@ func pendingFind(t *testing.T, list []areas.Area, id string) areas.Area {
 }
 func pendingRun(t *testing.T, args ...string) (outcome, string) {
 	t.Helper()
-	text, code := captureStdout(t, func() int { return run(context.Background(), args) })
+	text, code := captureStdout(t, func(c cli) int { return c.run(context.Background(), args) })
 	var reply outcome
 	if err := json.Unmarshal([]byte(text), &reply); err != nil {
 		t.Fatalf("command %v did not emit envelope (exit %d): %q: %v", args, code, text, err)
@@ -122,8 +122,8 @@ func decodeAreaResult(t *testing.T, text string) []areas.Area {
 
 func assertPlainPendingList(t *testing.T, root string) {
 	t.Helper()
-	plain, code := captureStdout(t, func() int {
-		return run(context.Background(), pendingArgs("areas", "list", "--pending", "--root", root))
+	plain, code := captureStdout(t, func(c cli) int {
+		return c.run(context.Background(), pendingArgs("areas", "list", "--pending", "--root", root))
 	})
 	if code != 0 || !strings.Contains(plain, "proposal") || !strings.Contains(plain, "pkg/new.go") || !strings.Contains(plain, "pkg/other.go") || strings.Contains(plain, "pkg/target.go") {
 		t.Fatalf("text pending list: exit %d %s", code, plain)
@@ -298,7 +298,7 @@ func TestPendingSummary(t *testing.T) {
 	if !strings.Contains(text, "proposal") || !strings.Contains(text, "pkg/new.go") || !strings.Contains(text, "pkg/other.go") {
 		t.Fatalf("summary omits pending files: %s", text)
 	}
-	raw, code := captureStdout(t, func() int { return emit(&commonFlags{json: true}, "complete", 0, report, nil) })
+	raw, code := captureStdout(t, func(c cli) int { return emit(&commonFlags{cli: c, json: true}, "complete", 0, report, nil) })
 	var decoded struct {
 		Result struct {
 			PendingAreas []areas.Area `json:"pendingAreas"`

@@ -81,7 +81,7 @@ func (r associationRun) withEvent(event gitHubEvent, eventName string) associati
 
 // associationOptions reuses assess's explicit commit range, or the GitHub push
 // payload when present. A missing range stays empty: it is never guessed.
-func associationOptions(pol policy.Policy, base, head string, fork, noEgress bool) (association.LaneOptions, domain.LaneTrigger, error) {
+func (c cli) associationOptions(pol policy.Policy, base, head string, fork, noEgress bool) (association.LaneOptions, domain.LaneTrigger, error) {
 	eventName := os.Getenv("GITHUB_EVENT_NAME")
 	run := associationRun{trigger: eventTrigger(eventName), fork: fork, base: base, head: head}
 	if path := os.Getenv("GITHUB_EVENT_PATH"); path != "" {
@@ -95,10 +95,10 @@ func associationOptions(pol policy.Policy, base, head string, fork, noEgress boo
 	if strings.Trim(run.base, "0") == "" || strings.Trim(run.head, "0") == "" {
 		run.base, run.head = "", ""
 	}
-	return associationLaneOptions(pol, run, noEgress), run.trigger, nil
+	return c.associationLaneOptions(pol, run, noEgress), run.trigger, nil
 }
 
-func associationLaneOptions(pol policy.Policy, run associationRun, noEgress bool) association.LaneOptions {
+func (c cli) associationLaneOptions(pol policy.Policy, run associationRun, noEgress bool) association.LaneOptions {
 	consent := pol.Decisions()
 	key := jevKey()
 	config := decisions.Config{Enabled: consent.Enabled, Model: consent.Model, MaxPerRun: consent.MaxPerRun, MaxCostUSD: consent.MaxCostUSD, EgressAcknowledged: consent.EgressAcknowledged}
@@ -107,7 +107,7 @@ func associationLaneOptions(pol policy.Policy, run associationRun, noEgress bool
 		Base: run.base, Head: run.head, Mapping: mapping, Config: config,
 		FallbackConsent: pol.LaneOptedIn(policy.LaneAssociationFallback),
 		Eligibility:     decisions.Eligibility{Enabled: consent.Enabled, HasKey: key != "", EgressAllowed: consent.EgressAcknowledged && !noEgress, Fork: run.fork},
-		Client:          &decisions.Client{Key: key},
+		Client:          c.jevClient(key),
 		Fingerprint:     association.Fingerprint{CoveredScore: mapping.CoveredScore, TChoice: mapping.TChoice, CoveredQuestion: decisions.MergeCovered.Version(consent.Model), ChoiceQuestion: decisions.MergeWhichAreaTextDigest(), JevModel: consent.Model, PromptDigest: association.TerraPromptDigest, FallbackModel: mapping.Fallback.Model},
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,13 +24,20 @@ import (
 
 const cliAssociationModel = "typesafe/jev-1.14-20261014"
 
-type associationRoundTripper func(*http.Request) (*http.Response, error)
+type jevFixture struct {
+	calls    *atomic.Int64
+	endpoint string
+}
 
-func (f associationRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func (j jevFixture) capture(t *testing.T, args []string) (string, int) {
+	t.Helper()
+	return captureStdout(t, func(c cli) int {
+		c.jevEndpoint = j.endpoint
+		return c.run(boundedTestContext(t), args)
+	})
+}
 
-// Redirect only the production Jev route to a real local HTTP boundary. Every
-// other destination is rejected, so these CLI tests cannot contact a service.
-func cliAssociationJev(t *testing.T) *atomic.Int64 {
+func cliAssociationJev(t *testing.T) jevFixture {
 	t.Helper()
 	calls := new(atomic.Int64)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,29 +71,7 @@ func cliAssociationJev(t *testing.T) *atomic.Int64 {
 		}
 	}))
 	t.Cleanup(server.Close)
-	target, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	production, err := url.Parse(decisions.DefaultEndpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := http.DefaultTransport
-	http.DefaultTransport = associationRoundTripper(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != production.Host || r.URL.Path != production.Path {
-			return nil, fmt.Errorf("fixture refuses non-Jev destination")
-		}
-		local := r.Clone(r.Context())
-		copyURL := *r.URL
-		local.URL = &copyURL
-		local.URL.Scheme = target.Scheme
-		local.URL.Host = target.Host
-		local.Host = target.Host
-		return original.RoundTrip(local)
-	})
-	t.Cleanup(func() { http.DefaultTransport = original })
-	return calls
+	return jevFixture{calls: calls, endpoint: server.URL}
 }
 
 func cliAssociationPolicy(enabled, ack bool, covered, choice float64) string {
@@ -176,10 +160,10 @@ func cliAssociationEvent(t *testing.T, name, ref, base, head string) {
 	t.Setenv("GITHUB_EVENT_PATH", path)
 }
 
-func cliAssociationAssess(t *testing.T, root, binary string, extra ...string) (domain.LaneHealth, []domain.Association) {
+func cliAssociationAssess(t *testing.T, jev jevFixture, root, binary string, extra ...string) (domain.LaneHealth, []domain.Association) {
 	t.Helper()
 	args := append([]string{"assess", "--root", root, "--clawpatch", binary, "--json"}, extra...)
-	text, code := captureStdout(t, func() int { return run(boundedTestContext(t), args) })
+	text, code := jev.capture(t, args)
 	raw := []byte(text)
 	var output struct {
 		ExitCode int    `json:"exitCode"`
@@ -223,14 +207,14 @@ func assertAssociationPolicyCase(t *testing.T, tc associationPolicyCase) {
 	t.Setenv("OPENROUTER_API_KEY", "cli-local-fixture-key")
 	root, base, head, binary := cliAssociationFixture(t, cliAssociationPolicy(true, true, tc.covered, tc.choice))
 	cliAssociationEvent(t, "push", "refs/heads/main", base, head)
-	calls := cliAssociationJev(t)
-	h, rows := cliAssociationAssess(t, root, binary)
-	if h.Status != domain.LaneRan || h.Units != 1 || len(rows) != 1 || calls.Load() == 0 {
-		t.Fatalf("enabled default push: health=%+v rows=%+v calls=%d", h, rows, calls.Load())
+	jev := cliAssociationJev(t)
+	h, rows := cliAssociationAssess(t, jev, root, binary)
+	if h.Status != domain.LaneRan || h.Units != 1 || len(rows) != 1 || jev.calls.Load() == 0 {
+		t.Fatalf("enabled default push: health=%+v rows=%+v calls=%d", h, rows, jev.calls.Load())
 	}
 	a := rows[0]
 	assertPolicyRangeDecision(t, tc, a, head)
-	assertPolicyOutcome(t, tc, a, calls.Load())
+	assertPolicyOutcome(t, tc, a, jev.calls.Load())
 }
 
 func assertPolicyRangeDecision(t *testing.T, tc associationPolicyCase, a domain.Association, head string) {
@@ -286,14 +270,14 @@ func TestAssociationCLIOptionsSkipReasons(t *testing.T) {
 				base, head = "", ""
 			}
 			cliAssociationEvent(t, tc.event, tc.ref, base, head)
-			calls := cliAssociationJev(t)
+			jev := cliAssociationJev(t)
 			var flags []string
 			if tc.flag != "" {
 				flags = append(flags, tc.flag)
 			}
-			h, rows := cliAssociationAssess(t, root, binary, flags...)
-			if h.Status != domain.LaneSkipped || h.Reason != tc.reason || h.Units != 0 || len(rows) != 0 || calls.Load() != 0 {
-				t.Fatalf("CLI skip: health=%+v rows=%+v calls=%d; want skipped (%s)", h, rows, calls.Load(), tc.reason)
+			h, rows := cliAssociationAssess(t, jev, root, binary, flags...)
+			if h.Status != domain.LaneSkipped || h.Reason != tc.reason || h.Units != 0 || len(rows) != 0 || jev.calls.Load() != 0 {
+				t.Fatalf("CLI skip: health=%+v rows=%+v calls=%d; want skipped (%s)", h, rows, jev.calls.Load(), tc.reason)
 			}
 		})
 	}

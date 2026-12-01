@@ -58,8 +58,8 @@ type diffOutcome struct {
 // runDiff runs `scout diff --json` in-process and decodes the outcome.
 func runDiff(t *testing.T, root string, extra ...string) (int, diffReport) {
 	t.Helper()
-	text, code := captureStdout(t, func() int {
-		return run(context.Background(), append([]string{"diff", "--root", root, "--json"}, extra...))
+	text, code := captureStdout(t, func(c cli) int {
+		return c.run(context.Background(), append([]string{"diff", "--root", root, "--json"}, extra...))
 	})
 	var outcome diffOutcome
 	data := []byte(text)
@@ -75,8 +75,8 @@ func runDiff(t *testing.T, root string, extra ...string) (int, diffReport) {
 // runDiffJSON is runDiff with an untyped report for fields the typed one omits.
 func runDiffJSON(t *testing.T, root string, extra ...string) (int, map[string]any) {
 	t.Helper()
-	text, code := captureStdout(t, func() int {
-		return run(context.Background(), append([]string{"diff", "--root", root, "--json"}, extra...))
+	text, code := captureStdout(t, func(c cli) int {
+		return c.run(context.Background(), append([]string{"diff", "--root", root, "--json"}, extra...))
 	})
 	var outcome struct {
 		Result map[string]any `json:"result"`

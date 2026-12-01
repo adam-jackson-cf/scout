@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -67,8 +65,8 @@ func seedObservedIssue(t *testing.T, root, runID string, family domain.Family, p
 
 func listedIssueFiles(t *testing.T, root string, filter []string) []string {
 	t.Helper()
-	out, code := captureStdout(t, func() int {
-		return run(t.Context(), append([]string{"issues", "--root", root, "--json"}, filter...))
+	out, code := captureStdout(t, func(c cli) int {
+		return c.run(t.Context(), append([]string{"issues", "--root", root, "--json"}, filter...))
 	})
 	if code != exitComplete {
 		t.Fatalf("scout issues %v exit %d: %s", filter, code, out)
@@ -109,25 +107,11 @@ func TestUnknownCommandIsUnavailable(t *testing.T) {
 }
 
 func TestJSONOutcomeExitAgreement(t *testing.T) {
-	originalStdout := os.Stdout
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("create output pipe: %v", err)
-	}
-	os.Stdout = writer
-	defer func() {
-		os.Stdout = originalStdout
-		_ = reader.Close()
-	}()
-
-	code := emit(&commonFlags{json: true}, "gated", engine.ExitGated, nil, nil)
-	_ = writer.Close()
-	encoded, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("read JSON outcome: %v", err)
-	}
+	encoded, code := captureStdout(t, func(c cli) int {
+		return emit(&commonFlags{cli: c, json: true}, "gated", engine.ExitGated, nil, nil)
+	})
 	var report outcome
-	if err := json.Unmarshal(encoded, &report); err != nil {
+	if err := json.Unmarshal([]byte(encoded), &report); err != nil {
 		t.Fatalf("decode JSON outcome: %v", err)
 	}
 	if code != 1 || report.ExitCode != code || report.Status != "gated" {

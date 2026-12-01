@@ -108,46 +108,22 @@ func p22Snapshot(t *testing.T, root string) map[string]p22File {
 	return files
 }
 
-// Calls the real dispatcher. Capture both channels without pipe-size deadlocks.
 func p22Run(t *testing.T, root string, extra ...string) (int, string, string) {
 	t.Helper()
-	out, err := os.CreateTemp(t.TempDir(), "stdout")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOrFail(t, out)
-	errout, err := os.CreateTemp(t.TempDir(), "stderr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOrFail(t, errout)
-	oldOut, oldErr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = out, errout
-	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
+	var calls atomic.Int64
+	jev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer jev.Close()
+	var stdout, stderr bytes.Buffer
+	c := cli{stdout: &stdout, stderr: &stderr, jevEndpoint: jev.URL}
 	args := append([]string{"readiness", "--root", root}, extra...)
-	code := run(boundedTestContext(t), args)
-	if _, err := out.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
+	code := c.run(boundedTestContext(t), args)
+	if n := calls.Load(); n != 0 {
+		t.Errorf("shadow readiness made %d Jev calls", n)
 	}
-	if _, err := errout.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := io.ReadAll(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stderr, err := io.ReadAll(errout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return code, string(stdout), string(stderr)
-}
-
-type p22Transport struct{ calls *atomic.Int64 }
-
-func (s p22Transport) RoundTrip(*http.Request) (*http.Response, error) {
-	s.calls.Add(1)
-	return nil, fmt.Errorf("P22 forbids network access")
+	return code, stdout.String(), stderr.String()
 }
 
 func p22Hostile(t *testing.T) {
@@ -173,10 +149,7 @@ func p22Hostile(t *testing.T) {
 		t.Setenv(name, server.URL)
 	}
 	t.Setenv("NO_PROXY", "")
-	previous := http.DefaultTransport
-	http.DefaultTransport = p22Transport{calls: &calls}
 	t.Cleanup(func() {
-		http.DefaultTransport = previous
 		if n := calls.Load(); n != 0 {
 			t.Errorf("shadow readiness made %d network calls", n)
 		}
