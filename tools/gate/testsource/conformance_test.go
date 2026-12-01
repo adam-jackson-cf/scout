@@ -176,6 +176,34 @@ func TestSelfMockingFindingsNameTheTestAndAProductionInputFix(t *testing.T) {
 	}
 }
 
+func TestSelfMockingFindsARebindInAPackageLevelInitializer(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":             "module canary\n\ngo 1.26.0\n",
+		"gateway/gateway.go": "package gateway\n\nvar post = func() int { return 1 }\n\nfunc Charge() int { return post() }\n",
+		"gateway/gateway_test.go": "package gateway\n\nimport \"testing\"\n\nvar _ = func() int { post = func() int { return 2 }; return 0 }()\n\n" +
+			"func TestChargeUsesThePost(t *testing.T) {\n\tif Charge() != 2 {\n\t\tt.Fatal(\"charge\")\n\t}\n}\n",
+	}
+	for name, src := range files {
+		path := filepath.Join(root, "fixture", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := conformanceRun(t, "self-mocking-adapter-patch", "")
+	r.Root, r.Paths = root, []string{"fixture"}
+	findings, err := runSelfMocking(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || !strings.Contains(findings[0].Problem, "a package-level initializer rebinds owned canary/gateway.post") {
+		t.Fatalf("findings = %v", findings)
+	}
+}
+
 func TestEveryConformanceCaseIsCoveredNotExpressibleOrNamedAsABlocker(t *testing.T) {
 	covered := map[string]bool{}
 	for _, tc := range sourceCases {

@@ -290,18 +290,18 @@ func rebindFindings(c *corpus, f *goFile, vars map[string]bool) []check.Finding 
 	pkg := c.importPath(f.Dir)
 	var out []check.Finding
 	for _, d := range f.AST.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok {
-			continue
+		where := "a package-level initializer"
+		if fn, ok := d.(*ast.FuncDecl); ok {
+			where = fn.Name.Name
 		}
-		ast.Inspect(fn, func(n ast.Node) bool {
+		ast.Inspect(d, func(n ast.Node) bool {
 			as, ok := n.(*ast.AssignStmt)
 			if !ok || as.Tok != token.ASSIGN {
 				return true
 			}
 			for _, lhs := range as.Lhs {
 				if target := ownedTarget(lhs, imports, pkg, c.module, vars); target != "" {
-					out = append(out, rebindFinding(c, f, as, fn.Name.Name, target))
+					out = append(out, rebindFinding(c, f, as, where, target))
 				}
 			}
 			return true
