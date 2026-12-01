@@ -7,6 +7,8 @@ import (
 	"go/scanner"
 	"go/token"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"scout/tools/gate/check"
 	"scout/tools/gate/codeintegrity/repofile"
@@ -64,11 +66,23 @@ func exampleOutputLines(name string, lang language, src []byte) map[int]bool {
 	}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if ok && fn.Recv == nil && fn.Body != nil && strings.HasPrefix(fn.Name.Name, "Example") {
+		if ok && goExample(fn) {
 			markExampleOutput(fset, lastBodyComment(file.Comments, fn.Body), lines)
 		}
 	}
 	return lines
+}
+
+func goExample(fn *ast.FuncDecl) bool {
+	if fn.Recv != nil || fn.Body == nil || fn.Type.TypeParams != nil || fn.Type.Params.NumFields() != 0 || fn.Type.Results.NumFields() != 0 {
+		return false
+	}
+	rest, ok := strings.CutPrefix(fn.Name.Name, "Example")
+	if !ok {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(rest)
+	return rest == "" || !unicode.IsLower(first)
 }
 
 func lastBodyComment(groups []*ast.CommentGroup, body *ast.BlockStmt) *ast.CommentGroup {

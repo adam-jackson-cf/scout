@@ -179,6 +179,13 @@ func TestOutputCommentsOutsideExamplesAreReported(t *testing.T) {
 	}
 }
 
+func TestOutputCommentsInFunctionsGoTestDoesNotRunAsExamplesAreReported(t *testing.T) {
+	src := "package p\n\nfunc Examplefoo() {\n\t// Output: 1\n}\n\nfunc ExampleTotal(x int) {\n\t// Output: 1\n}\n\nfunc ExampleSum() int {\n\t// Output: 1\n}\n\nfunc ExampleMap[K any]() {\n\t// Output: 1\n}\n\nfunc Example_lower() {\n\t// Output: 1\n}\n\nfunc Example() {\n\t// Output: 1\n}\n\nfunc ExampleT_M() {\n\t// Output: 1\n}\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{4, 8, 12, 16}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestClassifyChoosesSyntaxByNameExtensionAndShebang(t *testing.T) {
 	cases := []struct {
 		name string
