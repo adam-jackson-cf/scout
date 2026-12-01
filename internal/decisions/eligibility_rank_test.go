@@ -275,8 +275,7 @@ func assertStoredDrawsAreKept(t *testing.T, store AuditStore, units []AuditUnit,
 func TestAdapterBoundariesAndNoQualityMetrics(t *testing.T) {
 	fset := token.NewFileSet()
 	check := func(dir string, forbidden string) {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
-		for _, file := range files {
+		for _, file := range goSources(t, filepath.Join(dir, "*.go")) {
 			parsed, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
 			if err != nil {
 				t.Fatal(err)
@@ -292,8 +291,7 @@ func TestAdapterBoundariesAndNoQualityMetrics(t *testing.T) {
 	check(".", "scout/internal/issues")
 
 	metric := regexp.MustCompile(`(?i)precision|recall|accuracy|auroc|calibrat|brier|f1score|agreement|flip`)
-	files, _ := filepath.Glob("*.go")
-	for _, file := range files {
+	for _, file := range goSources(t, "*.go") {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
 		}
@@ -308,4 +306,13 @@ func TestAdapterBoundariesAndNoQualityMetrics(t *testing.T) {
 			return true
 		})
 	}
+}
+
+func goSources(t *testing.T, pattern string) []string {
+	t.Helper()
+	files, err := filepath.Glob(pattern)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no Go files match %s: %v", pattern, err)
+	}
+	return files
 }
