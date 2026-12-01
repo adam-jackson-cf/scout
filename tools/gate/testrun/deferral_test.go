@@ -121,6 +121,9 @@ func TestDeferralReasonNamesAJobAndABudgetOrMissingEnvironment(t *testing.T) {
 		{"runs in the later job; needs Postgres", false},
 		{"runs in the gate job; fits within the 30 s budget", false},
 		{"runs in the gate job; has no budget to break", false},
+		{"runs in the nightly job; it has no budget; the test requires Postgres", false},
+		{"runs in the later job; needs Postgres and has no budget", false},
+		{"Canary fixture for the test.deferral check, run only by the proofs job's canaries; it needs the canary fixture repository, which the hook and the gate job lack.", true},
 		{"exceeds the 30 s T1 budget in the gate job", true},
 		{"runs in the later job; the 30 s budget is exceeded", true},
 	} {

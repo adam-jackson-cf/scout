@@ -15,7 +15,7 @@ import (
 const (
 	deferralRule  = "TEST.tier-selectors"
 	deferralCheck = "test.deferral"
-	reasonRule    = "a deferral reason names the job that runs the test (the word job or workflow) and either the budget it breaks (breaks, exceeds, over, beyond or too slow for, followed in the same clause by budget, time limit, timeout or a duration such as 30 s, or the budget is exceeded or broken) or the environment it needs (needs, requires or environment) and the point that lacks it (lacks, without, missing, unavailable or has no)"
+	reasonRule    = "a deferral reason names the job that runs the test (the word job or workflow) and either the budget it breaks (breaks, exceeds, over, beyond or too slow for, followed in the same clause by budget, time limit, timeout or a duration such as 30 s, or the budget is exceeded or broken) or the environment it needs (needs, requires or environment) and, in the same clause, the point that lacks it (lacks, without, missing, unavailable or has no, where a missing budget does not count)"
 )
 
 var (
@@ -23,6 +23,8 @@ var (
 	reasonBudget  = regexp.MustCompile(`(?i)\b(breaks?|breaking|broke|exceeds?|exceeded|exceeding|over|beyond|too slow for)\b[^.;]{0,60}?(\bbudget\b|\btime ?limit\b|\btimeout\b|\b\d+(\.\d+)?\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hours?)\b)|\b(budget|time ?limit|timeout)\s+(is|are|was|gets)\s+(exceeded|broken)\b`)
 	reasonNeeds   = regexp.MustCompile(`(?i)\b(needs?|requires?|environment)\b`)
 	reasonLacking = regexp.MustCompile(`(?i)\b(lacks?|without|missing|unavailable|has no|have no)\b`)
+	noBudget      = regexp.MustCompile(`(?i)\b(has no|have no|without)\s+(a\s+|any\s+)?(\w+\s+)?budget\b`)
+	clauseBreak   = regexp.MustCompile(`;|\.\s|\.$|\n`)
 )
 
 type deferralApprovals struct {
@@ -82,7 +84,17 @@ func deferralReason(e proof.Exception) bool {
 	if !reasonJob.MatchString(e.Reason) {
 		return false
 	}
-	return reasonBudget.MatchString(e.Reason) || reasonNeeds.MatchString(e.Reason) && reasonLacking.MatchString(e.Reason)
+	return reasonBudget.MatchString(e.Reason) || missingEnvironment(e.Reason)
+}
+
+func missingEnvironment(reason string) bool {
+	for _, clause := range clauseBreak.Split(reason, -1) {
+		clause = noBudget.ReplaceAllString(clause, "")
+		if reasonNeeds.MatchString(clause) && reasonLacking.MatchString(clause) {
+			return true
+		}
+	}
+	return false
 }
 
 func staleDeferrals(approved, deferred map[string]bool, inScope func(string) bool, problem string) []check.Finding {
