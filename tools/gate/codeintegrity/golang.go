@@ -96,7 +96,7 @@ func lastBodyComment(groups []*ast.CommentGroup, body *ast.BlockStmt) *ast.Comme
 }
 
 func markExampleOutput(fset *token.FileSet, group *ast.CommentGroup, lines map[int]bool) {
-	if group == nil || !strings.HasPrefix(group.List[0].Text, "//") || !exampleOutput.MatchString(group.Text()) {
+	if group == nil || !exampleOutput.MatchString(group.Text()) {
 		return
 	}
 	for _, c := range group.List {

@@ -186,6 +186,13 @@ func TestOutputCommentsInFunctionsGoTestDoesNotRunAsExamplesAreReported(t *testi
 	}
 }
 
+func TestBlockCommentExampleOutputPassesOnlyAsTheFinalExampleComment(t *testing.T) {
+	src := "package p\n\nfunc ExampleTotal() {\n\tfmt.Println(1)\n\t/* Output:\n\t1\n\t*/\n}\n\nfunc TestTotal(t *testing.T) {\n\t/* Output: 1 */\n}\n\nfunc ExampleSum() {\n\t/* Output: 1 */\n\tfmt.Println(1)\n\t// a note\n}\n"
+	if got := exampleFindings(t, "p/p_test.go", src); !reflect.DeepEqual(got, []int{11, 15, 17}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestClassifyChoosesSyntaxByNameExtensionAndShebang(t *testing.T) {
 	cases := []struct {
 		name string
