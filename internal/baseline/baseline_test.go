@@ -3,7 +3,6 @@
 package baseline
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os/exec"
@@ -41,7 +40,7 @@ func remoteWithClones(t *testing.T, n int) (string, []string) {
 }
 
 func TestConcurrentPublishersBothLandWithLinearHistory(t *testing.T) {
-	ctx := context.Background()
+	ctx := boundedTestContext(t)
 	bare, clones := remoteWithClones(t, 2)
 	first := Options{Repo: clones[0], Remote: bare, Trusted: true}
 	second := Options{Repo: clones[1], Remote: bare, Trusted: true}
@@ -68,7 +67,7 @@ func TestConcurrentPublishersBothLandWithLinearHistory(t *testing.T) {
 
 func raceTwoPublishers(t *testing.T, first, second Options) (Result, Result) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := boundedTestContext(t)
 	aStarted, bLanded := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	var aResult Result
@@ -116,7 +115,7 @@ func assertTwoCommitLinearHistory(t *testing.T, bare, wantRoot string) {
 }
 
 func TestManyConcurrentPublishersAllLand(t *testing.T) {
-	ctx := context.Background()
+	ctx := boundedTestContext(t)
 	const n = 4
 	bare, clones := remoteWithClones(t, n)
 	var wg sync.WaitGroup
@@ -154,7 +153,7 @@ func TestManyConcurrentPublishersAllLand(t *testing.T) {
 
 func TestPublishIsReadOnlyWithoutTrust(t *testing.T) {
 	bare, clones := remoteWithClones(t, 1)
-	_, err := Publish(context.Background(), Options{Repo: clones[0], Remote: bare}, func(Parent) (Tree, error) {
+	_, err := Publish(boundedTestContext(t), Options{Repo: clones[0], Remote: bare}, func(Parent) (Tree, error) {
 		t.Fatal("apply must not run for an untrusted publisher")
 		return nil, nil
 	})
@@ -169,7 +168,7 @@ func TestPublishIsReadOnlyWithoutTrust(t *testing.T) {
 func TestPublishNeverCommitsDatabaseFiles(t *testing.T) {
 	bare, clones := remoteWithClones(t, 1)
 	for _, path := range []string{"state/v1/state.sqlite", "state/v1/state.sqlite-wal", ".scout/state.sqlite", "state/v1/../x"} {
-		_, err := Publish(context.Background(), Options{Repo: clones[0], Remote: bare, Trusted: true}, func(Parent) (Tree, error) {
+		_, err := Publish(boundedTestContext(t), Options{Repo: clones[0], Remote: bare, Trusted: true}, func(Parent) (Tree, error) {
 			return Tree{path: []byte("x")}, nil
 		})
 		if err == nil {
@@ -182,7 +181,7 @@ func TestPublishNeverCommitsDatabaseFiles(t *testing.T) {
 }
 
 func TestPublishUnchangedTreeAddsNoCommit(t *testing.T) {
-	ctx := context.Background()
+	ctx := boundedTestContext(t)
 	bare, clones := remoteWithClones(t, 1)
 	opts := Options{Repo: clones[0], Remote: bare, Trusted: true, Now: func() time.Time { return time.Unix(1790000000, 0) }}
 	local := issueLedger(t, "2026-10-01T00:00:00Z", "issue:a")
@@ -199,10 +198,10 @@ func TestPublishUnchangedTreeAddsNoCommit(t *testing.T) {
 
 func TestFetchReportsMissingBranch(t *testing.T) {
 	bare, clones := remoteWithClones(t, 1)
-	if _, _, err := Fetch(context.Background(), Options{Repo: clones[0], Remote: bare}); !errors.Is(err, ErrNoState) {
+	if _, _, err := Fetch(boundedTestContext(t), Options{Repo: clones[0], Remote: bare}); !errors.Is(err, ErrNoState) {
 		t.Fatalf("err = %v, want ErrNoState", err)
 	}
-	if _, ok, err := LoadBase(context.Background(), Options{Repo: clones[0], Remote: bare}); ok || err != nil {
+	if _, ok, err := LoadBase(boundedTestContext(t), Options{Repo: clones[0], Remote: bare}); ok || err != nil {
 		t.Fatalf("LoadBase on missing branch = %v, %v", ok, err)
 	}
 }
@@ -213,7 +212,7 @@ func publishedTree(t *testing.T, tree Tree) Options {
 	t.Helper()
 	bare, clones := remoteWithClones(t, 1)
 	opts := Options{Repo: clones[0], Remote: bare, Trusted: true}
-	if _, err := Publish(context.Background(), opts, func(Parent) (Tree, error) { return tree, nil }); err != nil {
+	if _, err := Publish(boundedTestContext(t), opts, func(Parent) (Tree, error) { return tree, nil }); err != nil {
 		t.Fatal(err)
 	}
 	return opts
@@ -237,7 +236,7 @@ func TestLoadBaseRefusesManifestWithoutLaneHealth(t *testing.T) {
 			if tree[state.ExportManifest], err = state.CanonicalLine(fields); err != nil {
 				t.Fatal(err)
 			}
-			_, ok, err := LoadBase(context.Background(), publishedTree(t, tree))
+			_, ok, err := LoadBase(boundedTestContext(t), publishedTree(t, tree))
 			if ok || !errors.Is(err, ErrNoLaneHealth) {
 				t.Fatalf("LoadBase = ok %v, err %v; want ErrNoLaneHealth", ok, err)
 			}
@@ -252,14 +251,14 @@ func TestLoadBaseRefusesManifestWithoutLaneHealth(t *testing.T) {
 // never nil.
 func TestLoadBaseAcceptsEmptyAndListedLaneHealth(t *testing.T) {
 	tree := issueLedger(t, "2026-10-01T00:00:00Z")
-	base, ok, err := LoadBase(context.Background(), publishedTree(t, tree))
+	base, ok, err := LoadBase(boundedTestContext(t), publishedTree(t, tree))
 	if err != nil || !ok || base.Uninspected == nil || len(base.Uninspected) != 0 {
 		t.Fatalf("LoadBase = %+v, ok %v, err %v; want an empty non-nil list", base, ok, err)
 	}
 
 	listed := issueLedger(t, "2026-10-01T00:00:00Z")
 	listed[state.ExportManifest] = state.RenderManifest(state.ManifestMeta{RepositoryID: "repo", WouldBlock: state.WouldBlockPresent, Uninspected: []state.UninspectedFamily{{Family: "security", Reason: "blocked"}}}, listed)
-	base, ok, err = LoadBase(context.Background(), publishedTree(t, listed))
+	base, ok, err = LoadBase(boundedTestContext(t), publishedTree(t, listed))
 	if err != nil || !ok || len(base.Uninspected) != 1 || base.Uninspected[0].Family != "security" {
 		t.Fatalf("LoadBase = %+v, ok %v, err %v; want the listed family", base, ok, err)
 	}

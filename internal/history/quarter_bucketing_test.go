@@ -3,7 +3,6 @@
 package history
 
 import (
-	"context"
 	"testing"
 	"time"
 )
@@ -19,7 +18,7 @@ func TestQuarterBucketingAcrossLeapDayAndImmaturity(t *testing.T) {
 	for i, ts := range times {
 		f.commit(ts, "dev", "dev@example.com", map[string]string{"a/f.go": lines(i + 1)})
 	}
-	commits, _ := Load(context.Background(), f.dir)
+	commits, _ := Load(boundedTestContext(t), f.dir)
 	sigs := Compute(commits, Options{Scopes: scopesAB()[:1], End: utc(2024, 5, 15, 0, 0, 0), Snapshot: "s"})
 	q1 := find(t, sigs, "scout.changes@1", "a", "2024-Q1")
 	q2 := find(t, sigs, "scout.changes@1", "a", "2024-Q2")

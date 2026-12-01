@@ -3,7 +3,6 @@
 package inventory
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +40,7 @@ func TestScanRepositoryHonoursExclusionsAndScoutState(t *testing.T) {
 		".scout/state.json": "{}\n",
 	})
 	feature := testFeature("feature", "main.go")
-	result, err := Scan(context.Background(), root, ScanOptions{
+	result, err := Scan(boundedTestContext(t), root, ScanOptions{
 		Scope:      domain.Scope{Kind: domain.ScopeRepository},
 		Exclusions: []string{"vendor/"},
 		Features:   []domain.Feature{feature},
@@ -72,7 +71,7 @@ func TestScanRepositoryHonoursExclusionsAndScoutState(t *testing.T) {
 
 func TestScanPathsScopeSelectsOnlyRequestedPaths(t *testing.T) {
 	root := gitRepo(t, map[string]string{"a/x.go": "package a\n", "b/y.go": "package b\n"})
-	result, err := Scan(context.Background(), root, ScanOptions{Scope: domain.Scope{Kind: domain.ScopePaths, Paths: []string{"a"}}})
+	result, err := Scan(boundedTestContext(t), root, ScanOptions{Scope: domain.Scope{Kind: domain.ScopePaths, Paths: []string{"a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
