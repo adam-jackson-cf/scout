@@ -110,3 +110,32 @@ func TestGoIdentifiersUseMixedCaps(t *testing.T) {
 		t.Fatalf("test entry points flagged: %v", fs)
 	}
 }
+
+func TestAddedCheckerFilesCarryNoCheckPrefix(t *testing.T) {
+	j := newJudge()
+	j.lay.ChecksHome = "tools/gate"
+	for p, want := range map[string]bool{
+		"tools/gate/pyquality/check-python-imports.py": true,
+		"tools/gate/lint/check_imports.go":             true,
+		"tools/gate/lint/imports.go":                   false,
+		"tools/gate/lint/check_imports_test.go":        false,
+		"tools/gate/lint/checker.go":                   false,
+		"scripts/check-links.sh":                       false,
+	} {
+		got := strings.Contains(problems(j.pathFindings(pathscope.Entry{Path: p, FirstNew: strings.Count(p, "/")})), "check prefix")
+		if got != want {
+			t.Errorf("%s: check-prefix finding = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestGoldenAndSnapshotFoldersAreConventionFolders(t *testing.T) {
+	for _, p := range []string{"internal/report/goldens/out.json", "internal/report/golden/out.txt", "web/__snapshots__/view.snap", "internal/goldens/case.go"} {
+		if fs := newJudge().pathFindings(pathscope.Entry{Path: p, FirstNew: 1}); len(fs) != 0 {
+			t.Errorf("%s: %s", p, problems(fs))
+		}
+	}
+	if pathscope.Plural("goldens") {
+		t.Error("goldens is a catalogue plural")
+	}
+}

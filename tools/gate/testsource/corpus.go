@@ -18,6 +18,8 @@ import (
 	"scout/tools/gate/check"
 )
 
+var testDataFolders = map[string]bool{"testdata": true, "golden": true, "goldens": true, "__snapshots__": true}
+
 type goFile struct {
 	Path       string
 	Dir        string
@@ -179,7 +181,7 @@ func excludedCaller(patterns []string, p string) bool {
 	if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") || !Excluded(patterns, p) {
 		return false
 	}
-	return !inFixtures(p, "testdata")
+	return !inTestData(p, "testdata")
 }
 
 func (c *corpus) listPaths() ([]string, error) {
@@ -337,6 +339,21 @@ func (c *corpus) addScript(p string) bool {
 		return true
 	}
 	return false
+}
+
+func inTestData(p, fixturesDir string) bool {
+	_, folder := testDataOwner(p, fixturesDir)
+	return folder != ""
+}
+
+func testDataOwner(p, fixturesDir string) (string, string) {
+	segs := strings.Split(path.Dir(p), "/")
+	for i, seg := range segs {
+		if seg == fixturesDir || testDataFolders[seg] {
+			return path.Join(append([]string{"."}, segs[:i]...)...), seg
+		}
+	}
+	return "", ""
 }
 
 func inFixtures(p, dir string) bool {

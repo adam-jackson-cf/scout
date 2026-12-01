@@ -19,7 +19,7 @@ var (
 
 const hookFix = "remove the test-only path and give tests the production input (configuration, flag or adapter) real callers use"
 
-func runTestHooks(r *check.Run) ([]check.Finding, error) {
+func runHooks(r *check.Run) ([]check.Finding, error) {
 	c, err := loadCorpus(r)
 	if err != nil {
 		return nil, err
@@ -28,6 +28,7 @@ func runTestHooks(r *check.Run) ([]check.Finding, error) {
 	for _, f := range c.files {
 		if c.production(f) {
 			out = append(out, markerFindings(c, f)...)
+			out = append(out, hookNameFindings(c, f)...)
 		}
 	}
 	scripts, err := scriptMarkerFindings(c)
@@ -35,7 +36,7 @@ func runTestHooks(r *check.Run) ([]check.Finding, error) {
 		return nil, err
 	}
 	out = append(out, scripts...)
-	out = append(out, testOnlySymbols(c)...)
+	out = append(out, symbolsUsedOnlyByTests(c)...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out, nil
 }

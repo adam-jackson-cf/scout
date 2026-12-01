@@ -22,6 +22,7 @@ const (
 
 type layout struct {
 	TestFilePatterns []string    `toml:"test_file_patterns"`
+	ChecksHome       string      `toml:"checks_home"`
 	Skills           skillLayout `toml:"skills"`
 }
 
@@ -86,8 +87,8 @@ func (j judge) segmentIssues(p string, segs []string, i int) []issue {
 	isFile := i == len(segs)-1
 	name := segmentName(seg, isFile)
 	var out []issue
-	if isFile && pathscope.BannedWords[strings.ToLower(name)] {
-		out = append(out, issue{fmt.Sprintf("file stem %q is a grab-bag word (house-style banned_words)", name), "name the file for what it holds or does"})
+	if isFile {
+		out = append(out, j.fileIssues(p, seg, name)...)
 	}
 	if pathscope.VersionToken(name) {
 		out = append(out, issue{fmt.Sprintf("%q carries a v<N> version token", seg), "drop the version token; versions live only as <name>/v<N> folders or files"})
@@ -102,6 +103,25 @@ func (j judge) segmentIssues(p string, segs []string, i int) []issue {
 		out = append(out, issue{fmt.Sprintf("%q breaks the casing convention", seg), fix})
 	}
 	return out
+}
+
+func (j judge) fileIssues(p, seg, name string) []issue {
+	var out []issue
+	if pathscope.BannedWords[strings.ToLower(name)] {
+		out = append(out, issue{fmt.Sprintf("file stem %q is a grab-bag word (house-style banned_words)", name), "name the file for what it holds or does"})
+	}
+	if j.checkerPrefixed(p, seg, name) {
+		out = append(out, issue{fmt.Sprintf("checker file %q starts with a check prefix", seg), fmt.Sprintf("name the checker for what it judges, such as %q", seg[len("check-"):])})
+	}
+	return out
+}
+
+func (j judge) checkerPrefixed(p, seg, name string) bool {
+	home := strings.TrimSuffix(j.lay.ChecksHome, "/")
+	if home == "" || !strings.HasPrefix(p, home+"/") || j.matchesTest(p, seg) {
+		return false
+	}
+	return strings.HasPrefix(name, "check-") || strings.HasPrefix(name, "check_")
 }
 
 func (j judge) repeats(segs []string, i int) bool {

@@ -2,7 +2,6 @@ package testsource
 
 import (
 	"fmt"
-	"path"
 	"sort"
 	"strings"
 
@@ -66,7 +65,7 @@ type pkgDirs struct {
 func packageDirs(c *corpus) pkgDirs {
 	p := pkgDirs{code: map[string]bool{}, tests: map[string]bool{}, names: map[string][]string{}}
 	for _, f := range c.files {
-		if f.AST == nil || inFixtures(f.Path, c.set.Layout.FixturesDir) {
+		if f.AST == nil || inTestData(f.Path, c.set.Layout.FixturesDir) {
 			continue
 		}
 		if f.Test {
@@ -83,7 +82,7 @@ func packageDirs(c *corpus) pkgDirs {
 
 func placementFindings(c *corpus, p string, owners pkgDirs) []check.Finding {
 	f := c.byPath[p]
-	if inFixtures(p, c.set.Layout.FixturesDir) {
+	if inTestData(p, c.set.Layout.FixturesDir) {
 		return fixtureFinding(c, p, owners)
 	}
 	if f == nil || f.AST == nil {
@@ -126,21 +125,11 @@ func destination(owners pkgDirs, pkg string) string {
 }
 
 func fixtureFinding(c *corpus, p string, owners pkgDirs) []check.Finding {
-	segs := strings.Split(p, "/")
-	owner := "."
-	for i, s := range segs {
-		if s == c.set.Layout.FixturesDir {
-			owner = path.Join(segs[:i]...)
-			break
-		}
-	}
-	if owner == "" {
-		owner = "."
-	}
+	owner, folder := testDataOwner(p, c.set.Layout.FixturesDir)
 	if owners.tests[owner] {
 		return nil
 	}
-	return []check.Finding{{File: c.display(p), Rule: "TEST.placement", Problem: fmt.Sprintf("fixture sits under %s/%s, but no test in %s loads fixtures there", owner, c.set.Layout.FixturesDir, owner), Fix: fmt.Sprintf("move it to <package>/%s/ beside the tests that load it", c.set.Layout.FixturesDir)}}
+	return []check.Finding{{File: c.display(p), Rule: "TEST.placement", Problem: fmt.Sprintf("fixture sits under %s/%s, but no test in %s loads fixtures there", owner, folder, owner), Fix: fmt.Sprintf("move it to <package>/%s/ beside the tests that load it", folder)}}
 }
 
 func importsTesting(f *goFile) bool {
