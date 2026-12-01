@@ -20,9 +20,6 @@ type ShadowImportPlan struct {
 	Pending        domain.ShadowLedger
 }
 
-// A missing pure planner, not a provider/CAS scaffold, is the intended red.
-var adr012S2Planner = PlanShadowImport
-
 // PlanShadowImport is pure. A fresh restore or an authenticated whole-history
 // fast-forward retains the original source exactly. Every other source remains
 // pending; this function cannot authorize its authors or mint destination stamps.
@@ -244,7 +241,7 @@ func checkImportPlanCase(t *testing.T, tc importPlanCase) {
 	beforeSrc, _ := json.Marshal(tc.src)
 	var plan ShadowImportPlan
 	var err error
-	plan, err = adr012S2Planner(tc.dst, tc.src, tc.proof)
+	plan, err = PlanShadowImport(tc.dst, tc.src, tc.proof)
 	if err != nil {
 		t.Fatalf("valid history must be classified, not rejected: %v", err)
 	}
@@ -254,7 +251,7 @@ func checkImportPlanCase(t *testing.T, tc importPlanCase) {
 		t.Error("pure import planner mutated its inputs")
 	}
 	assertImportPlanPartition(t, tc, plan)
-	replay, err := adr012S2Planner(tc.dst, tc.src, tc.proof)
+	replay, err := PlanShadowImport(tc.dst, tc.src, tc.proof)
 	if err != nil || !reflect.DeepEqual(plan, replay) {
 		t.Error("same history/proof produced nondeterministic import plan")
 	}
@@ -294,7 +291,7 @@ func checkPlannerRejectsInvalidSource(t *testing.T, src domain.ShadowLedger, pro
 			} else {
 				bad.Links[0].EventID = "absent"
 			}
-			if _, err := adr012S2Planner(domain.ShadowLedger{}, bad, proof); err == nil {
+			if _, err := PlanShadowImport(domain.ShadowLedger{}, bad, proof); err == nil {
 				t.Errorf("fresh destination skipped %s validation", kind)
 			}
 		})
