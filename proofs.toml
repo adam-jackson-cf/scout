@@ -73,7 +73,7 @@ ref = "go run ./tools/gate ci"
 status = "gate"
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "rename", "{fixture}"]
+command = ["go", "run", "./tools/gate", "scenario", "--only", "rename", "{fixture}"]
 passing = "tools/gate/testdata/canary/rename/compliant"
 violating = "tools/gate/testdata/canary/rename/violating"
 expect = "RENAME.residue"
@@ -177,7 +177,7 @@ ref = "go run ./tools/gate ci"
 status = "gate"
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "golden", "{fixture}"]
+command = ["go", "run", "./tools/gate", "scenario", "--only", "golden", "{fixture}"]
 passing = "tools/gate/testdata/canary/golden/compliant"
 violating = "tools/gate/testdata/canary/golden/violating"
 expect = "TEST.golden-change-record"
@@ -201,7 +201,7 @@ ref = "go run ./tools/gate ci"
 status = "gate"
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "identity", "{fixture}"]
+command = ["go", "run", "./tools/gate", "scenario", "--only", "identity", "{fixture}"]
 passing = "tools/gate/testdata/canary/identity/compliant"
 violating = "tools/gate/testdata/canary/identity/violating"
 expect = "TEST.identity-artefacts"
@@ -619,7 +619,7 @@ ref = "go run ./tools/gate ci"
 status = "gate"
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ratchet", "{fixture}"]
+command = ["go", "run", "./tools/gate", "scenario", "--only", "coverage-ratchet", "{fixture}"]
 passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
 violating = "tools/gate/testdata/canary/coverage-ratchet/violating"
 expect = "TEST.coverage-ratchet: lowers the override for ^internal/association$ from 85 to 70 without an approval reference"
@@ -627,7 +627,7 @@ rule = "TEST.coverage-ratchet"
 timeout_seconds = 120
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ratchet", "{fixture}"]
+command = ["go", "run", "./tools/gate", "scenario", "--only", "coverage-ratchet", "{fixture}"]
 passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
 violating = "tools/gate/testdata/canary/coverage-ratchet/violating-pragma"
 expect = "TEST.coverage-ratchet: adds a coverage-ignore coverage pragma"
@@ -635,7 +635,7 @@ rule = "TEST.coverage-ratchet"
 timeout_seconds = 120
 
 [[claim.canary]]
-command = ["go", "run", "./tools/gate/basediff/scenario", "--only", "coverage-ratchet", "{fixture}"]
+command = ["go", "run", "./tools/gate", "scenario", "--only", "coverage-ratchet", "{fixture}"]
 passing = "tools/gate/testdata/canary/coverage-ratchet/compliant"
 violating = "tools/gate/testdata/canary/coverage-ratchet/violating-added-override"
 expect = "TEST.coverage-ratchet: adds an override for ^internal/association$ at 40, below threshold.package 60 without an approval reference"
