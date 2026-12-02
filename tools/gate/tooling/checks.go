@@ -10,6 +10,7 @@ func Checks() []check.Check {
 		{Name: "prettier", Rules: []string{"PRETTIER.version"}, Run: runPrettier},
 		{Name: "ruff", Rules: []string{"RUFF.*"}, Run: runRuff},
 		{Name: "mypy", Rules: []string{"MYPY.*"}, Run: runMypy},
+		{Name: "parity", Rules: []string{"PARITY.*"}, Run: runParity},
 		{Name: "dependency-audit", Rules: []string{"SECURITY.dependency-audit"}, Run: runAudit},
 	}
 }
