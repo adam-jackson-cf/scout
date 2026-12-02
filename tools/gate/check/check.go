@@ -7,11 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
-
-	"scout/tools/gate/proof"
 )
 
 type Mode string
@@ -20,7 +17,6 @@ const (
 	Commit  Mode = "commit"
 	CI      Mode = "ci"
 	RunTier Mode = "run"
-	Proofs  Mode = "proofs"
 )
 
 type Finding struct {
@@ -48,12 +44,10 @@ type Change struct {
 type Run struct {
 	Root      string
 	Mode      Mode
-	Base      string
 	Paths     []string
 	Explicit  bool
 	IndexFile string
 	Tier      string
-	Proofs    *proof.File
 	TempDir   string
 }
 
@@ -93,28 +87,8 @@ func (r *Run) Git(args ...string) (string, error) {
 	return out.String(), nil
 }
 
-func (r *Run) Diff() ([]Change, error) {
-	if r.Explicit {
-		out := make([]Change, 0, len(r.Paths))
-		for _, p := range r.Paths {
-			out = append(out, Change{Status: "A", Path: p})
-		}
-		return out, nil
-	}
-	args := []string{"diff", "--name-status", "-z", "--find-renames", "--no-ext-diff"}
-	switch r.Mode {
-	case Commit:
-		args = append(args, "--cached")
-	default:
-		if r.Base == "" {
-			return nil, nil
-		}
-		mb, err := r.Git("merge-base", r.Base, "HEAD")
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, strings.TrimSpace(mb), "HEAD")
-	}
+func (r *Run) StagedChanges() ([]Change, error) {
+	args := []string{"diff", "--name-status", "-z", "--find-renames", "--no-ext-diff", "--cached"}
 	raw, err := r.Git(args...)
 	if err != nil {
 		return nil, err
@@ -145,21 +119,6 @@ func parseNameStatus(raw string) []Change {
 		i++
 	}
 	return out
-}
-
-func (r *Run) Added() ([]string, error) {
-	changes, err := r.Diff()
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, c := range changes {
-		if c.Status == "A" || c.Status == "R" || c.Status == "C" {
-			out = append(out, c.Path)
-		}
-	}
-	sort.Strings(out)
-	return out, nil
 }
 
 func (r *Run) Tracked() ([]string, error) {

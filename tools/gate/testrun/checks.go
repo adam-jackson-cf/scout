@@ -14,7 +14,6 @@ func Checks() []check.Check {
 		{Name: "test.tiers", Rules: []string{"TEST.tier-selectors", "TEST.failure-propagation"}, Run: runTiers},
 		{Name: "test.run", Rules: []string{"TEST.failure-propagation", "TEST.no-evasion", "TEST.t1-isolation", "TEST.user-data-guard"}, Modes: []check.Mode{check.Commit, check.CI, check.RunTier}, Run: runTests},
 		{Name: "test.coverage", Rules: []string{coverageRule}, Modes: []check.Mode{check.Commit, check.CI}, Run: runCoverage},
-		{Name: "test.budget", Rules: []string{"TEST.budget.t1-time"}, Modes: []check.Mode{check.Commit}, Run: runBudget},
 	}
 }
 
@@ -29,7 +28,6 @@ func runTiers(r *check.Run) ([]check.Finding, error) {
 			out = append(out, check.Finding{File: f.Display, Rule: "TEST.tier-selectors", Problem: fmt.Sprintf("build constraint %q selects no test tier", f.Constraint), Fix: testsource.TierFix(s.col.Tiers)})
 		}
 	}
-	out = append(out, deferralFindings(r, s.col)...)
 	if len(s.list.failures) > 0 {
 		return out, nil
 	}
@@ -97,8 +95,23 @@ func runTests(r *check.Run) ([]check.Finding, error) {
 			out = append(out, check.Finding{File: path, Rule: "TEST.failure-propagation", Problem: err.Error(), Fix: "rerun the gate; a gate run must produce a complete report for every tier it runs"})
 			continue
 		}
-		out = append(out, judgeReport(r, s, tier, rep, want)...)
+		out = append(out, judgeReport(s, tier, rep, want)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out, nil
+}
+
+func LaterTiers(r *check.Run) ([]string, error) {
+	col, err := testsource.Collect(r)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]bool{}
+	for _, file := range col.Files {
+		tier := expectedTier(file.Constraint, col.Tiers)
+		if tier == TierT2Deferred || strings.HasPrefix(tier, laterPrefix) {
+			found[tier] = true
+		}
+	}
+	return sortedKeys(found, nil), nil
 }

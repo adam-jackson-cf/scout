@@ -3,26 +3,12 @@
 package testrun
 
 import (
-	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
 	"scout/tools/gate/check"
-	"scout/tools/gate/proof"
 )
-
-const runSettings = `schema = 1
-
-[layout]
-exclude = []
-fixtures_dir = "testdata"
-
-[layout.test_tiers]
-boundary_tag = "boundary"
-deferred_tag = "deferred"
-package_timeout = "60s"
-`
 
 func fixtureRun(t *testing.T, fixture string) *check.Run {
 	t.Helper()
@@ -30,15 +16,7 @@ func fixtureRun(t *testing.T, fixture string) *check.Run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "proofs.toml")
-	if err := os.WriteFile(path, []byte(runSettings), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pf, err := proof.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &check.Run{Root: root, Mode: check.CI, Paths: []string{filepath.Join("tools", "gate", "testdata", "conformance", fixture)}, Explicit: true, Proofs: pf, TempDir: t.TempDir()}
+	return &check.Run{Root: root, Mode: check.CI, Paths: []string{filepath.Join("tools", "gate", "testdata", "conformance", fixture)}, Explicit: true, TempDir: t.TempDir()}
 }
 
 func TestRunReportConformanceCasesProduceTheirVerdicts(t *testing.T) {

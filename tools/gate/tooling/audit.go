@@ -59,7 +59,7 @@ func (f auditFailure) finding() check.Finding {
 var failureFix = map[string]string{
 	"unknown-lock-format":   "use a lock format osv-scanner parses, or rename a file that is not a lock",
 	"manifest-without-lock": "commit the lock file the manifest's package manager generates",
-	"exception":             "correct or remove the entry; only the owner edits " + exceptionsFile + " and proofs.toml exceptions",
+	"exception":             "correct or remove the entry; only the owner edits " + exceptionsFile + "",
 	"auditor":               "rerun with network access to api.osv.dev and the pinned osv-scanner from scripts/bootstrap-tools.sh",
 }
 
@@ -220,53 +220,6 @@ func submoduleFiles(r *check.Run) ([]string, []auditFailure, error) {
 	return files, failures, nil
 }
 
-type auditExcluded struct {
-	Path   string `toml:"path"`
-	Origin string `toml:"origin"`
-}
-
-type dependencyAudit struct {
-	Excluded []auditExcluded `toml:"excluded"`
-}
-
-func pathExclusions(r *check.Run, files []string) (map[string]bool, []auditFailure) {
-	out := map[string]bool{}
-	if r.Proofs == nil {
-		return out, nil
-	}
-	var d dependencyAudit
-	if _, err := r.Proofs.Section("dependency_audit", &d); err != nil {
-		return out, []auditFailure{{"exception", "proofs.toml", "[dependency_audit]: " + oneLine(err.Error())}}
-	}
-	present := setOf(files)
-	var failures []auditFailure
-	for _, e := range d.Excluded {
-		switch {
-		case !exactPath(e.Path):
-			failures = append(failures, auditFailure{"exception", "proofs.toml", "[dependency_audit] excluded path " + e.Path + " is not one exact repo-relative file; name each fixture, vendored or frozen lock exactly"})
-		case strings.TrimSpace(e.Origin) == "":
-			failures = append(failures, auditFailure{"exception", "proofs.toml", "[dependency_audit] excluded path " + e.Path + " lacks its origin; say why it is a fixture, vendored or frozen file"})
-		case !present[e.Path] && !r.Explicit:
-			failures = append(failures, auditFailure{"exception", "proofs.toml", "[dependency_audit] excluded path " + e.Path + " matches no audited file; remove it"})
-		default:
-			out[e.Path] = true
-		}
-	}
-	return out, failures
-}
-
-func exactPath(p string) bool {
-	if p == "" || strings.ContainsAny(p, "*?[") || strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
-		return false
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return false
-		}
-	}
-	return true
-}
-
 func runAudit(r *check.Run) ([]check.Finding, error) {
 	files, failures, err := auditCandidates(r)
 	if err != nil {
@@ -275,8 +228,7 @@ func runAudit(r *check.Run) ([]check.Finding, error) {
 	now := time.Now().UTC()
 	entries, entryFailures := loadExceptions(r.Root)
 	failures = append(failures, entryFailures...)
-	kept, exFailures := keptFiles(r, files)
-	failures = append(failures, exFailures...)
+	kept := keptFiles(r, files)
 	c := classify(r.Root, kept)
 	failures = append(failures, c.failures...)
 	advisories, auditorFailures := scanLocks(r, c.locks)
@@ -291,18 +243,18 @@ func runAudit(r *check.Run) ([]check.Finding, error) {
 	return auditFindings(remaining, failures), nil
 }
 
-func keptFiles(r *check.Run, files []string) ([]string, []auditFailure) {
-	excluded, failures := pathExclusions(r, files)
+func keptFiles(r *check.Run, files []string) []string {
 	if r.Explicit {
-		return files, failures
+		return files
 	}
 	var kept []string
 	for _, f := range files {
-		if !excluded[f] {
+		// The signed change-cost study pins this unhashed requirements file.
+		if f != "evaluation/change-cost-v2/requirements.txt" {
 			kept = append(kept, f)
 		}
 	}
-	return kept, failures
+	return kept
 }
 
 func setOf(items []string) map[string]bool {

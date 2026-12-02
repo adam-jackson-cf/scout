@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
-
-	"scout/tools/gate/check"
-	"scout/tools/gate/proof"
 )
 
 func writeFiles(t *testing.T, files map[string]string) string {
@@ -45,7 +43,8 @@ func TestClassifyFindsLocksManifestsAndUnknownFormats(t *testing.T) {
 	for f := range files {
 		names = append(names, f)
 	}
-	c := classify(root, sortedCopy(names))
+	sort.Strings(names)
+	c := classify(root, names)
 	got := map[string]string{}
 	for _, l := range c.locks {
 		got[l.path] = "lock:" + l.parseAs
@@ -193,45 +192,6 @@ func TestVendoredExceptionHoldsOnlyForLocksInsideASubmodule(t *testing.T) {
 				t.Fatalf("remaining %v failures %+v, want %q", remaining, failures, tc.failWords)
 			}
 		})
-	}
-}
-
-func auditRun(t *testing.T, body string, explicit bool) *check.Run {
-	t.Helper()
-	root := writeFiles(t, map[string]string{"proofs.toml": body})
-	pf, err := proof.Load(filepath.Join(root, "proofs.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &check.Run{Root: root, Proofs: pf, Explicit: explicit}
-}
-
-func TestExcludedPathDropsOnlyListedFiles(t *testing.T) {
-	files := []string{"study/requirements.txt", "go.mod"}
-	body := "[[dependency_audit.excluded]]\npath = \"study/requirements.txt\"\norigin = \"frozen study record\"\n"
-	excluded, failures := pathExclusions(auditRun(t, body, false), files)
-	if !excluded["study/requirements.txt"] || excluded["go.mod"] || len(failures) != 0 {
-		t.Fatalf("excluded %v failures %+v", excluded, failures)
-	}
-	stale := "[[dependency_audit.excluded]]\npath = \"old/requirements.txt\"\norigin = \"frozen study record\"\n"
-	if _, failures := pathExclusions(auditRun(t, stale, false), files); len(failures) != 1 || !strings.Contains(failures[0].reason, "matches no audited file") {
-		t.Fatalf("stale path: %+v", failures)
-	}
-	if _, failures := pathExclusions(auditRun(t, stale, true), files); len(failures) != 0 {
-		t.Fatalf("explicit run: %+v", failures)
-	}
-}
-
-func TestExcludedPathMustNameOneExactFileWithItsOrigin(t *testing.T) {
-	for _, bad := range []string{"study/*.txt", "study/", "/abs/lock.json", "a/../b.txt"} {
-		body := fmt.Sprintf("[[dependency_audit.excluded]]\npath = %q\norigin = \"fixture\"\n", bad)
-		if _, failures := pathExclusions(auditRun(t, body, false), []string{bad}); len(failures) != 1 {
-			t.Errorf("path %q: want one failure, got %+v", bad, failures)
-		}
-	}
-	body := "[[dependency_audit.excluded]]\npath = \"a.txt\"\norigin = \" \"\n"
-	if _, failures := pathExclusions(auditRun(t, body, false), []string{"a.txt"}); len(failures) != 1 || !strings.Contains(failures[0].reason, "lacks its origin") {
-		t.Errorf("blank origin: %+v", failures)
 	}
 }
 

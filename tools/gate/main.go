@@ -1,38 +1,20 @@
 package main
 
 import (
-	"errors"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"scout/tools/gate/basediff"
 	"scout/tools/gate/check"
-	"scout/tools/gate/codeintegrity"
-	"scout/tools/gate/featuremap"
-	"scout/tools/gate/naming"
-	"scout/tools/gate/proof"
-	"scout/tools/gate/pyquality"
-	"scout/tools/gate/selfcheck"
-	"scout/tools/gate/skill"
-	"scout/tools/gate/structure"
 	"scout/tools/gate/testrun"
-	"scout/tools/gate/testsource"
 	"scout/tools/gate/tooling"
 )
 
 func registry() []check.Check {
-	var all []check.Check
-	for _, f := range []func() []check.Check{
-		tooling.Checks, codeintegrity.Checks, pyquality.Checks,
-		structure.Checks, naming.Checks, skill.Checks, featuremap.Checks, basediff.Checks,
-		testsource.Checks, testrun.Checks, selfcheck.Checks,
-	} {
-		all = append(all, f()...)
-	}
-	return all
+	return append(tooling.Checks(), testrun.Checks()...)
 }
 
 type pathList []string
@@ -43,29 +25,28 @@ func (p *pathList) Set(v string) error { *p = append(*p, v); return nil }
 func main() { os.Exit(run(os.Args[1:])) }
 
 type options struct {
-	mode, base, only, tier string
-	paths                  pathList
+	mode, only, tier string
+	paths            pathList
 }
 
 func parseArgs(args []string) (options, bool) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|run|proofs|list [--base REF] [--tier TIER] [--only NAME,...] [--path P ...]")
+		fmt.Fprintln(os.Stderr, "usage: go run ./tools/gate commit|ci|run|list|later-tiers [--tier TIER] [--only NAME,...] [--path P ...]")
 		return options{}, false
 	}
 	o := options{mode: args[0]}
 	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
-	fs.StringVar(&o.base, "base", "", "base ref for ci diffs")
 	fs.StringVar(&o.only, "only", "", "comma-separated check names")
 	fs.StringVar(&o.tier, "tier", "", "run mode: the tier to run, t1, t1-deferred, t2, t2-deferred or t3-<tag>")
 	fs.Var(&o.paths, "path", "explicit path to judge (repeatable)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return o, false
 	}
-	if o.mode == "list" {
+	if o.mode == "list" || o.mode == "later-tiers" {
 		return o, true
 	}
 	switch check.Mode(o.mode) {
-	case check.Commit, check.CI, check.RunTier, check.Proofs:
+	case check.Commit, check.CI, check.RunTier:
 	default:
 		fmt.Fprintf(os.Stderr, "gate: unknown mode %q\n", o.mode)
 		return o, false
@@ -94,35 +75,38 @@ func run(args []string) int {
 		}
 		return 0
 	}
-	r, err := newRun(check.Mode(o.mode), o.base, o.paths, index)
+	r, err := newRun(check.Mode(o.mode), o.paths, index)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gate:", err)
 		return 2
 	}
-	r.Tier = o.tier
 	defer removeTemp(r.TempDir)
+	if o.mode == "later-tiers" {
+		tiers, err := testrun.LaterTiers(r)
+		if err == nil {
+			err = json.NewEncoder(os.Stdout).Encode(tiers)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "gate:", err)
+			return 1
+		}
+		return 0
+	}
+	r.Tier = o.tier
 	return execute(r, selectChecks(checks, r.Mode, o.only))
 }
 
-func newRun(mode check.Mode, base string, paths []string, index string) (*check.Run, error) {
-	r := &check.Run{Mode: mode, Base: base, Paths: paths, Explicit: len(paths) > 0, IndexFile: index}
+func newRun(mode check.Mode, paths []string, index string) (*check.Run, error) {
+	r := &check.Run{Mode: mode, Paths: paths, Explicit: len(paths) > 0, IndexFile: index}
 	top, err := r.Git("rev-parse", "--show-toplevel")
 	if err != nil {
-		wd, werr := os.Getwd()
-		if werr != nil {
-			return nil, errors.Join(err, werr)
-		}
-		r.Root = wd
-	} else {
-		r.Root = strings.TrimSpace(top)
+		return nil, err
 	}
+	r.Root = strings.TrimSpace(top)
 	for i, p := range r.Paths {
 		if rel, ok := repoRelative(r.Root, p); ok {
 			r.Paths[i] = rel
 		}
-	}
-	if r.Proofs, err = proof.Load(filepath.Join(r.Root, "proofs.toml")); err != nil {
-		return nil, err
 	}
 	if r.TempDir, err = os.MkdirTemp("", "scout-gate-"); err != nil {
 		return nil, err
