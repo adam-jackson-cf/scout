@@ -10,12 +10,12 @@ import (
 
 const isolationFix = "remove the process start, network use or real-home write from this T1 test, or tag the file //go:build boundary if it drives a process or transport by design"
 
-func judgeReport(r *check.Run, s *session, tier string, rep Report, want map[string]bool) []check.Finding {
+func judgeReport(s *session, tier string, rep Report, want map[string]bool) []check.Finding {
 	var out []check.Finding
 	seen := map[string]bool{}
 	failed := false
 	for _, suite := range rep.Suites {
-		found, suiteFailed := s.judgeSuite(r, tier, rep, suite, tracked{want: want, seen: seen})
+		found, suiteFailed := s.judgeSuite(tier, rep, suite, tracked{want: want, seen: seen})
 		out = append(out, found...)
 		failed = failed || suiteFailed
 	}
@@ -31,7 +31,7 @@ type tracked struct {
 	seen map[string]bool
 }
 
-func (s *session) judgeSuite(r *check.Run, tier string, rep Report, suite Suite, sel tracked) ([]check.Finding, bool) {
+func (s *session) judgeSuite(tier string, rep Report, suite Suite, sel tracked) ([]check.Finding, bool) {
 	var out []check.Finding
 	failed := false
 	for _, c := range suite.Cases {
@@ -40,7 +40,7 @@ func (s *session) judgeSuite(r *check.Run, tier string, rep Report, suite Suite,
 			continue
 		}
 		sel.seen[top] = true
-		if f := s.caseFinding(r, tier, rep, c); f != nil {
+		if f := s.caseFinding(tier, rep, c); f != nil {
 			out = append(out, *f)
 			failed = failed || c.Outcome() == "fail"
 		}
@@ -63,7 +63,7 @@ func (s *session) notRun(tier string, want, seen map[string]bool) []check.Findin
 	return out
 }
 
-func (s *session) caseFinding(r *check.Run, tier string, rep Report, c Case) *check.Finding {
+func (s *session) caseFinding(tier string, rep Report, c Case) *check.Finding {
 	top := strings.SplitN(c.Name, "/", 2)[0]
 	file := s.list.byKey[pkgKey(c.Class, top)].Display
 	switch c.Outcome() {
@@ -76,10 +76,7 @@ func (s *session) caseFinding(r *check.Run, tier string, rep Report, c Case) *ch
 		}
 		return &check.Finding{File: file, Rule: "TEST.failure-propagation", Problem: fmt.Sprintf("%s failed in %s: %s", c.Name, tier, oneLine(c)), Fix: "fix the code or the test until it passes"}
 	case "skip":
-		if r.Proofs.ExceptedTest("TEST.no-evasion", s.list.byKey[pkgKey(c.Class, top)].File+"::"+top, "test.run") {
-			return nil
-		}
-		return &check.Finding{File: file, Rule: "TEST.no-evasion", Problem: fmt.Sprintf("%s skipped in %s: %s", c.Name, tier, c.Reason()), Fix: "provide the prerequisite and make its absence a failure, or record an owner-approved [[exception]] for this test ID or path"}
+		return &check.Finding{File: file, Rule: "TEST.no-evasion", Problem: fmt.Sprintf("%s skipped in %s: %s", c.Name, tier, c.Reason()), Fix: "provide the prerequisite and make its absence a failure"}
 	}
 	return nil
 }

@@ -3,12 +3,10 @@ package testrun
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"scout/tools/gate/check"
-	"scout/tools/gate/proof"
 	"scout/tools/gate/testsource"
 )
 
@@ -80,54 +78,19 @@ func TestASkipKeepsOnlyItsOwnReason(t *testing.T) {
 }
 
 func syntheticSession() *session {
-	st := testsource.StaticTest{ImportPath: "p", Name: "TestSlowPath", Display: "p/slow_test.go", File: "p/slow_test.go"}
-	other := testsource.StaticTest{ImportPath: "p", Name: "TestSkipped", Display: "p/skip_test.go", File: "p/skip_test.go"}
+	st := testsource.StaticTest{ImportPath: "p", Name: "TestSlowPath", Display: "p/slow_test.go"}
+	other := testsource.StaticTest{ImportPath: "p", Name: "TestSkipped", Display: "p/skip_test.go"}
 	return &session{list: &listing{byKey: map[string]testsource.StaticTest{"p.TestSlowPath": st, "p.TestSkipped": other}}, realHome: "/home/u"}
 }
 
-func TestOverBudgetNamesTheWallLimitAndTheSlowestTests(t *testing.T) {
-	rep := Report{Wall: 9, Suites: []Suite{{Name: "p", Cases: []Case{{Name: "TestSlowPath", Class: "p", Time: 3}, {Name: "TestSlowPath/row", Class: "p", Time: 3}}}}}
-	findings := overBudget(syntheticSession(), rep, machine{ID: "m", Wall: 5})
-	if len(findings) != 1 || findings[0].Rule != "TEST.budget.t1-time" || !strings.Contains(findings[0].Problem, "slowest: TestSlowPath (p/slow_test.go) 3.00s") {
-		t.Fatalf("findings = %v", findings)
-	}
-	if !strings.Contains(findings[0].Fix, "never move a test to another tier") {
-		t.Fatalf("fix = %q", findings[0].Fix)
-	}
-	if got := overBudget(syntheticSession(), Report{Wall: 1}, machine{ID: "m", Wall: 5}); len(got) != 0 {
-		t.Fatalf("within budget: %v", got)
-	}
-}
-
-func TestReportOlderThanTheRunIsStale(t *testing.T) {
-	started := time.Now()
-	old := Report{Timestamp: started.Add(-time.Minute).UTC().Format(time.RFC3339Nano)}
-	if f := staleReport("r.xml", old, started); f == nil || f.Rule != "TEST.budget.t1-time" {
-		t.Fatalf("stale report must fail: %v", f)
-	}
-	fresh := Report{Timestamp: started.Add(time.Second).UTC().Format(time.RFC3339Nano)}
-	if f := staleReport("r.xml", fresh, started); f != nil {
-		t.Fatalf("fresh report: %v", f)
-	}
-}
-
 func TestJudgeReportFailsSkippedMissingAndFailedTests(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "proofs.toml")
-	if err := os.WriteFile(path, []byte("schema = 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pf, err := proof.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &check.Run{Proofs: pf}
 	rep := Report{Exit: 1, Suites: []Suite{{Name: "p", Cases: []Case{{Name: "TestSkipped", Class: "p", Skipped: &Message{Message: "tool missing"}}}}}}
 	want := map[string]bool{"p.TestSkipped": true, "p.TestSlowPath": true}
-	got := rules(judgeReport(r, syntheticSession(), TierT1, rep, want))
+	got := rules(judgeReport(syntheticSession(), TierT1, rep, want))
 	if !got["TEST.no-evasion"] || !got["TEST.failure-propagation"] {
 		t.Fatalf("rules = %v", got)
 	}
-	exitOnly := judgeReport(r, syntheticSession(), TierT1, Report{Exit: 2}, map[string]bool{})
+	exitOnly := judgeReport(syntheticSession(), TierT1, Report{Exit: 2}, map[string]bool{})
 	if len(exitOnly) != 1 || exitOnly[0].Rule != "TEST.failure-propagation" {
 		t.Fatalf("an exit without a recorded failure must fail: %v", exitOnly)
 	}

@@ -6,11 +6,10 @@ import (
 	"time"
 
 	"scout/tools/gate/check"
-	"scout/tools/gate/testsource"
 )
 
 func (s *session) affected(r *check.Run) (map[string]bool, error) {
-	changes, err := r.Diff()
+	changes, err := r.StagedChanges()
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +40,7 @@ func (s *session) packageDirs(r *check.Run) (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for _, f := range files {
-		if strings.HasSuffix(f, ".go") && !testsource.Excluded(s.col.Exclude, f) && !strings.Contains("/"+f, "/testdata/") {
+		if strings.HasSuffix(f, ".go") && !check.RoutineExcluded(f) && !strings.Contains("/"+f, "/testdata/") {
 			out[path.Dir(f)] = true
 		}
 	}

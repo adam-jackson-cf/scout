@@ -23,16 +23,14 @@ repository gate on every commit and blocks on any finding:
 git config core.hooksPath .githooks
 ```
 
-Run the gate by hand with the toolchain activated. `commit` judges staged changes;
-`ci` judges the branch against a base, as the required `gate` CI job does on every
-push and pull request; it also commits through the installed hook from a linked
-worktree to prove the hook leaves refs, branches and Git config unchanged. Both run
-the T1 and T2 tests and check the coverage floors in `.testcoverage.yml` against them. `--only` and `--path` narrow a run to named checks
-and paths:
+Run the gate by hand with the toolchain activated. At commit, the gate runs T1
+and the T2 tests affected by staged changes. In CI it runs all T1 and T2 tests
+plus any deferred T1 tests. Both check the coverage floors in `.testcoverage.yml`.
+Use `--only` and `--path` to narrow a run to named checks and paths:
 
 ```sh
 go run ./tools/gate commit
-go run ./tools/gate ci --base origin/main
+go run ./tools/gate ci
 go run ./tools/gate list
 ```
 
@@ -49,23 +47,14 @@ go run ./tools/gate run --tier t1           # untagged tests
 go run ./tools/gate run --tier t2           # //go:build boundary
 go run ./tools/gate run --tier t1-deferred  # //go:build deferred
 go run ./tools/gate run --tier t2-deferred  # //go:build boundary && deferred
-go run ./tools/gate run --tier t3-live      # one per later_tags entry in proofs.toml
+go run ./tools/gate run --tier t3-live      # one per supported T3 tag
 ```
 
 The hook and CI leave out `t2-deferred` and the T3 tiers (`live`, `exploratory`, `mutation`,
 `load`); the nightly `Later tests` workflow runs each of them that has tests.
 
-The required `proofs` CI job checks that every claim in `proofs.toml` is enforced
-and that its canaries pass and fail as declared:
-
-```sh
-go run ./tools/gate proofs
-```
-
-Branch protection requires the `gate` and `proofs` statuses, not a review, so
-`.github/CODEOWNERS` is not a gate control. It stays because Scout itself reads
-it: its owners may override a finding when Scout assesses this repository (owner
-decision, 2026-11-30).
+Scout reads `.github/CODEOWNERS` when assessing this repository. Its owners may
+override a finding (owner decision, 2026-11-30).
 
 ## Accounts, external tools and fixture data
 

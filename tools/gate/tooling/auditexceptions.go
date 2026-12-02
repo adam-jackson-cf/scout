@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,7 +69,9 @@ func validateEntry(entry map[string]any) (auditException, string) {
 	if reason != "" {
 		return auditException{}, reason
 	}
-	if got, exp := sortedKeys(fields), sortedCopy(entryShape(fields)); strings.Join(got, ",") != strings.Join(exp, ",") {
+	got, exp := sortedKeys(fields), entryShape(fields)
+	sort.Strings(exp)
+	if !slices.Equal(got, exp) {
 		return auditException{}, fmt.Sprintf("fields %v, want exactly %v", got, exp)
 	}
 	if _, err := time.Parse("2006-01-02", fields["expires"]); err != nil {

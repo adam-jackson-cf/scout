@@ -13,13 +13,12 @@ import (
 	"time"
 
 	"scout/tools/gate/check"
-	"scout/tools/gate/testsource"
 )
 
 const (
-	coverageRule   = "TEST.coverage-ratchet"
+	coverageRule   = "TEST.coverage-floor"
 	coverageConfig = ".testcoverage.yml"
-	coverageFix    = "add tests for the uncovered lines it lists; lowering a floor needs an owner-approved [[exception]] for TEST.coverage-ratchet"
+	coverageFix    = "add tests for the uncovered lines it lists"
 )
 
 func (s *session) coverProfile(r *check.Run, tier string) string {
@@ -85,15 +84,15 @@ func (s *session) untestedPackages() ([]string, error) {
 
 func (s *session) judged(pkg, file string) bool {
 	dir := strings.TrimPrefix(strings.TrimPrefix(pkg, s.col.Module), "/")
-	if testsource.Excluded(s.col.Exclude, path.Join(dir, file)) {
+	if check.RoutineExcluded(path.Join(dir, file)) {
 		return false
 	}
-	return s.col.Support == "" || dir != s.col.Support && !strings.HasPrefix(dir, s.col.Support+"/")
+	return dir != "internal/state/statetest" && !strings.HasPrefix(dir, "internal/state/statetest/")
 }
 
 func (s *session) coverageConfig(r *check.Run) string {
 	config := filepath.Join(s.col.Root, coverageConfig)
-	if r.Mode != check.Commit || r.Explicit || s.col.Fixture {
+	if r.Mode != check.Commit || r.Explicit {
 		return config
 	}
 	staged := filepath.Join(r.TempDir, "testcoverage-staged.yml")

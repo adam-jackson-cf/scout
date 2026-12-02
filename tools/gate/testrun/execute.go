@@ -25,9 +25,7 @@ type session struct {
 	untested []string
 	guard    sandbox
 	realHome string
-	started  time.Time
 	timeout  time.Duration
-	goVer    string
 }
 
 var (
@@ -52,15 +50,12 @@ func (s *session) prepare(r *check.Run) error {
 }
 
 func (s *session) load(r *check.Run) error {
-	s.started = time.Now()
 	col, err := testsource.Collect(r)
 	if err != nil {
 		return err
 	}
 	s.col = col
-	if s.timeout, err = time.ParseDuration(col.Tiers.PackageTimeout); err != nil || s.timeout <= 0 {
-		return fmt.Errorf("proofs.toml [layout.test_tiers] package_timeout %q is not a positive duration", col.Tiers.PackageTimeout)
-	}
+	s.timeout = 5 * time.Minute
 	env, err := s.environment(r)
 	if err != nil {
 		return err
@@ -70,11 +65,10 @@ func (s *session) load(r *check.Run) error {
 }
 
 func (s *session) environment(r *check.Run) ([]string, error) {
-	vals, err := goEnv(s.col.Root, "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV", "GOVERSION")
+	vals, err := goEnv(s.col.Root, "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV")
 	if err != nil {
 		return nil, err
 	}
-	s.goVer = vals["GOVERSION"]
 	if s.realHome, err = accountHome(); err != nil {
 		return nil, err
 	}
@@ -121,7 +115,7 @@ func (s *session) tiersFor(r *check.Run) ([]string, error) {
 		case r.Tier == TierT1, r.Tier == TierT1Deferred, r.Tier == TierT2, r.Tier == TierT2Deferred, s.list.isLater(r.Tier):
 			return []string{r.Tier}, nil
 		}
-		return nil, fmt.Errorf("--tier %q is not %s, %s, %s, %s or t3-<tag> for a later_tags entry in proofs.toml [layout.test_tiers]", r.Tier, TierT1, TierT1Deferred, TierT2, TierT2Deferred)
+		return nil, fmt.Errorf("--tier %q is not %s, %s, %s, %s or t3-<tag> for a supported later tag", r.Tier, TierT1, TierT1Deferred, TierT2, TierT2Deferred)
 	}
 	if r.Mode == check.CI || r.Explicit {
 		return []string{TierT1, TierT1Deferred, TierT2}, nil

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"scout/tools/gate/check"
 )
 
 func TestShellSelectionUsesExtensionOrShebang(t *testing.T) {
@@ -35,15 +37,14 @@ func TestShellSelectionUsesExtensionOrShebang(t *testing.T) {
 	}
 }
 
-func TestLayoutExcludeGlobsDropRoutinePaths(t *testing.T) {
-	l := layout{Exclude: []string{"evaluation/**", "tools/gate/testdata/**"}}
+func TestRoutineExclusionsKeepMaintainedFiles(t *testing.T) {
 	for p, want := range map[string]bool{
-		"evaluation/x/a.go":                        true,
-		"tools/gate/testdata/canary/ruff/a.py":     true,
-		"tools/gate/tooling/files.go":              false,
-		"internal/association/testdata/gen/gen.py": false,
+		"evaluation/x/a.go":                            true,
+		"tools/gate/testdata/conformance/example/a.go": true,
+		"tools/gate/tooling/files.go":                  false,
+		"internal/association/testdata/gen/gen.py":     false,
 	} {
-		if got := l.routineExcluded(p); got != want {
+		if got := check.RoutineExcluded(p); got != want {
 			t.Errorf("routineExcluded(%q) = %v, want %v", p, got, want)
 		}
 	}

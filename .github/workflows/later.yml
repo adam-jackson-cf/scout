@@ -17,34 +17,21 @@ jobs:
       tiers: ${{ steps.find.outputs.tiers }}
     steps:
       - uses: actions/checkout@v5
+      - name: Read pinned Go version
+        shell: bash
+        run: |
+          source toolchain/versions.env
+          printf 'GO_VERSION=%s\n' "$GO_VERSION" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
       - name: List the later tiers that have test files
         id: find
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
-          import json, subprocess, tomllib
-          tiers = tomllib.load(open("proofs.toml", "rb"))["layout"]["test_tiers"]
-          boundary, deferred = tiers["boundary_tag"], tiers["deferred_tag"]
-          wanted = {frozenset({boundary, deferred}): "t2-deferred"}
-          wanted.update({frozenset({tag}): f"t3-{tag}" for tag in tiers.get("later_tags", [])})
-
-          def terms(expr):
-              names = [n.strip() for n in expr.replace("(", " ").replace(")", " ").split("&&")]
-              return frozenset(names) if all(n and n.replace("_", "").replace(".", "").isalnum() for n in names) else None
-
-          skip = [":!evaluation/**", ":!third_party/**", ":!tools/gate/testdata/**"]
-          files = subprocess.run(["git", "ls-files", "-z", "--", "*_test.go", *skip], check=True, capture_output=True, text=True).stdout
-          found = set()
-          for name in filter(None, files.split("\0")):
-              with open(name, encoding="utf-8") as source:
-                  for line in source:
-                      line = line.strip()
-                      if line.startswith("//go:build "):
-                          found.add(wanted.get(terms(line.removeprefix("//go:build "))))
-                          break
-          print("tiers=" + json.dumps(sorted(found - {None})))
-          EOF
+          tiers=$(go run ./tools/gate later-tiers)
+          printf 'tiers=%s\n' "$tiers" >> "$GITHUB_OUTPUT"
 
   run:
     name: ${{ matrix.tier }}

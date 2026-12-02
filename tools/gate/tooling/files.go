@@ -14,32 +14,7 @@ import (
 	"time"
 
 	"scout/tools/gate/check"
-	"scout/tools/gate/pathscope"
 )
-
-type layout struct {
-	Exclude []string `toml:"exclude"`
-}
-
-func readLayout(r *check.Run) (layout, error) {
-	var l layout
-	if r.Proofs == nil {
-		return l, nil
-	}
-	if _, err := r.Proofs.Section("layout", &l); err != nil {
-		return l, fmt.Errorf("proofs.toml [layout]: %w", err)
-	}
-	return l, nil
-}
-
-func (l layout) routineExcluded(p string) bool {
-	for _, pattern := range l.Exclude {
-		if pathscope.Match(pattern, p) {
-			return true
-		}
-	}
-	return false
-}
 
 type selector func(root, rel string) bool
 
@@ -67,17 +42,13 @@ func selectFiles(r *check.Run, want selector) ([]string, error) {
 	if r.Explicit {
 		return explicitFiles(r.Root, r.Paths, want)
 	}
-	l, err := readLayout(r)
-	if err != nil {
-		return nil, err
-	}
 	raw, err := r.Git("ls-files", "-z", "--cached", "--stage")
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, entry := range strings.Split(raw, "\x00") {
-		if rel, ok := routineFile(r.Root, entry, l, want); ok {
+		if rel, ok := routineFile(r.Root, entry, want); ok {
 			out = append(out, rel)
 		}
 	}
@@ -85,12 +56,12 @@ func selectFiles(r *check.Run, want selector) ([]string, error) {
 	return out, nil
 }
 
-func routineFile(root, entry string, l layout, want selector) (string, bool) {
+func routineFile(root, entry string, want selector) (string, bool) {
 	meta, rel, ok := strings.Cut(entry, "\t")
 	if !ok || strings.HasPrefix(meta, "120000 ") || strings.HasPrefix(meta, "160000 ") {
 		return "", false
 	}
-	if l.routineExcluded(rel) || !want(root, rel) {
+	if check.RoutineExcluded(rel) || !want(root, rel) {
 		return "", false
 	}
 	_, err := os.Lstat(filepath.Join(root, rel))
@@ -135,8 +106,6 @@ func explicitPath(root, p string, want selector) ([]string, error) {
 	})
 	return out, err
 }
-
-func toolsDir(root string) string { return check.ToolsDir(root) }
 
 func toolPath(root, name string) (string, error) { return check.ToolPath(root, name) }
 
