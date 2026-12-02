@@ -20,7 +20,7 @@ import (
 
 func TestInitAssociationTerraConsent(t *testing.T) {
 	root := newInitRepo(t)
-	if code := runInit(initArgs(root, "--model-cli", "codex", "--lane", "association-fallback"), strings.NewReader(""), io.Discard); code != exitComplete {
+	if code := standardCLI().runInit(initArgs(root, "--model-cli", "codex", "--lane", "association-fallback"), strings.NewReader(""), io.Discard); code != exitComplete {
 		t.Fatalf("init exit=%d", code)
 	}
 	p := loadCommitted(t, root)
@@ -33,7 +33,7 @@ func TestInitAssociationTerraDisclosure(t *testing.T) {
 	var prompts bytes.Buffer
 	// Decline Jev, enable model CLI, select codex, decline the other lanes,
 	// then explicitly consent to association-fallback.
-	code := runInit([]string{"--root", root}, strings.NewReader("n\ny\ncodex\nn\nn\ny\n"), &prompts)
+	code := standardCLI().runInit([]string{"--root", root}, strings.NewReader("n\ny\ncodex\nn\nn\ny\n"), &prompts)
 	if code != exitComplete {
 		t.Fatalf("init exit=%d", code)
 	}
@@ -48,7 +48,7 @@ func TestInitAssociationTerraDisclosure(t *testing.T) {
 		}
 	}
 }
-func terraScenarioRepo(t *testing.T) (string, string, *atomic.Int64) {
+func terraScenarioRepo(t *testing.T) (string, string, jevFixture) {
 	t.Helper()
 	t.Setenv("OPENROUTER_API_KEY", "cli-local-fixture-key")
 	pol := cliAssociationPolicy(true, true, .60, .8) + "model_cli:\n  provider: claude\n  lanes: [association-fallback]\n"
@@ -82,13 +82,11 @@ func installTerraCLIs(t *testing.T, available bool) string {
 	return claudeTrace
 }
 
-func runTerraAssess(t *testing.T, root, binary string) []domain.LaneHealth {
+func runTerraAssess(t *testing.T, jev jevFixture, root, binary string) []domain.LaneHealth {
 	t.Helper()
 	// Architecture has no external file scanner; keep this association
 	// scenario independent of scanner provisioning in both CLI-availability arms.
-	text, code := captureStdout(t, func() int {
-		return run(boundedTestContext(t), []string{"assess", "--root", root, "--clawpatch", binary, "--family", "architecture", "--json"})
-	})
+	text, code := jev.capture(t, []string{"assess", "--root", root, "--clawpatch", binary, "--family", "architecture", "--json"})
 	raw := []byte(text)
 	var output struct {
 		ExitCode int    `json:"exitCode"`
@@ -194,10 +192,10 @@ func assertTerraCounts(t *testing.T, rows []domain.Association, available bool) 
 
 func cliTerraScenario(t *testing.T, available bool) {
 	t.Helper()
-	root, binary, calls := terraScenarioRepo(t)
+	root, binary, jev := terraScenarioRepo(t)
 	claudeTrace := installTerraCLIs(t, available)
-	assertTerraHealth(t, runTerraAssess(t, root, binary), available)
-	assertTerraRows(t, root, calls, available)
+	assertTerraHealth(t, runTerraAssess(t, jev, root, binary), available)
+	assertTerraRows(t, root, jev.calls, available)
 	if _, err := os.Stat(claudeTrace); !os.IsNotExist(err) {
 		t.Fatalf("claude called: %v", err)
 	}

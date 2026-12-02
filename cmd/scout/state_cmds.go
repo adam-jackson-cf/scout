@@ -5,16 +5,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 
 	"scout/internal/baseline"
 	"scout/internal/state"
 )
 
 // exportCmd writes the deterministic state/v1 export of the local ledger.
-func exportCmd(ctx context.Context, args []string) int {
+func (c cli) exportCmd(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("export", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var out string
 	set.StringVar(&out, "out", "", "directory that receives state/v1/*")
 	if !parse(set, args, flags) {
@@ -39,9 +38,9 @@ func exportCmd(ctx context.Context, args []string) int {
 }
 
 // importCmd rebuilds the ledger from a state/v1 export into a fresh store.
-func importCmd(ctx context.Context, args []string) int {
+func (c cli) importCmd(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("import", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var from string
 	set.StringVar(&from, "from", "", "directory containing state/v1/*")
 	if !parse(set, args, flags) {
@@ -70,13 +69,13 @@ func importFiles(ctx context.Context, flags *commonFlags, files map[string][]byt
 }
 
 // stateCmd dispatches `scout state publish|restore`.
-func stateCmd(ctx context.Context, args []string) int {
+func (c cli) stateCmd(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: scout state <publish|restore> --remote <name> [flags]")
+		_, _ = fmt.Fprintln(c.stderr, "usage: scout state <publish|restore> --remote <name> [flags]")
 		return exitUnavailable
 	}
 	set := flag.NewFlagSet("state "+args[0], flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var remote, branch string
 	var trusted bool
 	set.StringVar(&remote, "remote", "", "git remote name, path or URL")
@@ -86,7 +85,7 @@ func stateCmd(ctx context.Context, args []string) int {
 		set.BoolVar(&trusted, "trusted", false, "assert a trusted default-branch run; PR and fork runs are read-only")
 	case "restore":
 	default:
-		fmt.Fprintf(os.Stderr, "unknown state command %q\n", args[0])
+		_, _ = fmt.Fprintf(c.stderr, "unknown state command %q\n", args[0])
 		return exitUnavailable
 	}
 	if !parse(set, args[1:], flags) {
@@ -131,7 +130,7 @@ func restoreState(ctx context.Context, flags *commonFlags, opts baseline.Options
 	}
 	code := importFiles(ctx, flags, tree)
 	if code == exitComplete && !flags.json {
-		fmt.Fprintln(os.Stderr, "scout: restored state from", tip)
+		_, _ = fmt.Fprintln(flags.stderr, "scout: restored state from", tip)
 	}
 	return code
 }

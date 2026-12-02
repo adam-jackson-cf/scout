@@ -18,8 +18,8 @@ import (
 // Interactive unless --yes. It
 // touches only profile, decisions and model_cli, so re-running is idempotent
 // and never rewrites activated `blocking` entries.
-func initCmd(_ context.Context, args []string) int {
-	return runInit(args, os.Stdin, os.Stderr)
+func (c cli) initCmd(_ context.Context, args []string) int {
+	return c.runInit(args, os.Stdin, c.stderr)
 }
 
 type initFlags struct {
@@ -45,9 +45,9 @@ func registerInitFlags(set *flag.FlagSet) *initFlags {
 	return opts
 }
 
-func runInit(args []string, in io.Reader, prompts io.Writer) int {
+func (c cli) runInit(args []string, in io.Reader, prompts io.Writer) int {
 	set := flag.NewFlagSet("init", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	opts := registerInitFlags(set)
 	if !parse(set, args, flags) {
 		return exitUnavailable

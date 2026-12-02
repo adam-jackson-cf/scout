@@ -1,12 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"testing"
-	"time"
 
 	"scout/internal/domain"
 	"scout/internal/state"
@@ -19,39 +18,13 @@ func closeOrFail(t *testing.T, closer io.Closer) {
 	}
 }
 
-type capturedOutput struct {
-	data []byte
-	err  error
-}
-
-func captureStdout(t *testing.T, fn func() int) (string, int) {
+func captureStdout(t *testing.T, fn func(cli) int) (string, int) {
 	t.Helper()
-	original := os.Stdout
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOrFail(t, reader)
-	captured := make(chan capturedOutput, 1)
-	go func() {
-		data, readErr := io.ReadAll(reader)
-		captured <- capturedOutput{data, readErr}
-	}()
-	os.Stdout = writer
-	defer func() { os.Stdout = original }()
-	code := fn()
-	os.Stdout = original
-	closeOrFail(t, writer)
-	select {
-	case out := <-captured:
-		if out.err != nil {
-			t.Fatal(out.err)
-		}
-		return string(out.data), code
-	case <-time.After(30 * time.Second):
-		t.Fatal("stdout capture did not finish within 30s")
-		return "", code
-	}
+	var out bytes.Buffer
+	c := standardCLI()
+	c.stdout = &out
+	code := fn(c)
+	return out.String(), code
 }
 
 func recordScopeSignals(t *testing.T, ctx context.Context, root string) {
@@ -101,8 +74,8 @@ func TestSignalsCommandShowsNumeratorDenominatorAndPopulationForAScope(t *testin
 	root := t.TempDir()
 	recordScopeSignals(t, ctx, root)
 
-	out, code := captureStdout(t, func() int {
-		return run(ctx, []string{"signals", "--root", root, "--scope", "pkg/sub", "--json"})
+	out, code := captureStdout(t, func(c cli) int {
+		return c.run(ctx, []string{"signals", "--root", root, "--scope", "pkg/sub", "--json"})
 	})
 	if code != exitComplete {
 		t.Fatalf("exit %d: %s", code, out)
@@ -113,8 +86,8 @@ func TestSignalsCommandShowsNumeratorDenominatorAndPopulationForAScope(t *testin
 	}
 	assertLatestScopeSignals(t, reply)
 
-	out, _ = captureStdout(t, func() int {
-		return run(ctx, []string{"signals", "--root", root, "--scope", "pkg/sub", "--metric", "scout.cc", "--history", "--json"})
+	out, _ = captureStdout(t, func(c cli) int {
+		return c.run(ctx, []string{"signals", "--root", root, "--scope", "pkg/sub", "--metric", "scout.cc", "--history", "--json"})
 	})
 	if err := json.Unmarshal([]byte(out), &reply); err != nil || len(reply.Result.Signals) != 2 {
 		t.Fatalf("history view = %s (%v)", out, err)

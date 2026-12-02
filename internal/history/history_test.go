@@ -3,7 +3,6 @@
 package history
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"os"
@@ -132,7 +131,7 @@ func buildMain(t *testing.T) (*fixture, time.Time) {
 
 func TestCommitLevelMeasuresOnHandComputableFixture(t *testing.T) {
 	f, end := buildMain(t)
-	commits, err := Load(context.Background(), f.dir)
+	commits, err := Load(boundedTestContext(t), f.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +228,7 @@ func assertPRPartsUnmeasured(t *testing.T, sigs []domain.Signal, w string) {
 
 func TestDeterminismAndPopulationDigest(t *testing.T) {
 	f, end := buildMain(t)
-	commits, _ := Load(context.Background(), f.dir)
+	commits, _ := Load(boundedTestContext(t), f.dir)
 	opts := Options{Scopes: scopesAB(), End: end, Snapshot: "s"}
 	a := Compute(commits, opts)
 	b := Compute(commits, opts)
@@ -249,7 +248,7 @@ func TestDeterminismAndPopulationDigest(t *testing.T) {
 	}
 	// A bot commit in the window does not change the population.
 	f.commit(windowStart(200).Add(100*time.Hour), "x[bot]", "x@example.com", map[string]string{"a/f.go": lines(99)})
-	commits2, _ := Load(context.Background(), f.dir)
+	commits2, _ := Load(boundedTestContext(t), f.dir)
 	c := Compute(commits2, opts)
 	if find(t, c, "scout.churn_per_change@1", "a", w).PopulationDigest != pa {
 		t.Error("population digest changed after adding an excluded bot commit")
@@ -265,7 +264,7 @@ func TestDeterminismAndPopulationDigest(t *testing.T) {
 func TestChangeFilters(t *testing.T) {
 	f, n := buildFilterFixture(t)
 	at := func(i int) time.Time { return windowStart(300).Add(time.Duration(i) * time.Hour) }
-	commits, err := Load(context.Background(), f.dir)
+	commits, err := Load(boundedTestContext(t), f.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +344,7 @@ func TestWindowBucketingAndInsufficient(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		f.commit(windowStart(k+1).Add(time.Duration(i)*time.Hour), "dev", "dev@example.com", map[string]string{"a/f.go": lines(10 + i)})
 	}
-	commits, _ := Load(context.Background(), f.dir)
+	commits, _ := Load(boundedTestContext(t), f.dir)
 	end := windowStart(k + 1).Add(24 * time.Hour)
 	sigs := Compute(commits, Options{Scopes: scopesAB()[:1], End: end, Snapshot: "s"})
 	near(t, "window k", find(t, sigs, "scout.changes@1", "a", winLabel(k)).Value, 4)
@@ -383,9 +382,9 @@ func TestReworkBlameOrigin(t *testing.T) {
 	for i := 1; i < 30; i++ {
 		f.commit(windowStart(k).Add(time.Duration(i)*24*time.Hour), "dev", "dev@example.com", map[string]string{"a/f.go": fmt.Sprintf("v%d\n", i)})
 	}
-	commits, _ := Load(context.Background(), f.dir)
+	commits, _ := Load(boundedTestContext(t), f.dir)
 	opts := Options{Scopes: scopesAB()[:1], End: windowStart(k + 1), Snapshot: "s"}
-	sigs, err := Rework(context.Background(), f.dir, commits, opts)
+	sigs, err := Rework(boundedTestContext(t), f.dir, commits, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +429,7 @@ func TestPRLevelMeasures(t *testing.T) {
 	sc := Scope{Kind: domain.SignalScopeDirectory, Anchor: "a", Contains: func(p string) bool { return strings.HasPrefix(p, "a/") }}
 	one := newFixture(t)
 	one.commit(w.Add(time.Hour), "dev", "d@example.com", map[string]string{"a/f.go": "x\n"})
-	commits, _ := Load(context.Background(), one.dir)
+	commits, _ := Load(boundedTestContext(t), one.dir)
 	sigs := Compute(commits, Options{Scopes: []Scope{sc}, End: end, Snapshot: "s", PRs: prs, BotLogins: []string{"listed"}})
 	win := winLabel(270)
 	pe := find(t, sigs, "scout.pr_effort@1", "a", win)

@@ -58,9 +58,9 @@ func runAreasCommand(ctx context.Context, store *state.Store, req areasRequest) 
 	}
 }
 
-func areasCmd(ctx context.Context, args []string) int {
+func (c cli) areasCmd(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("areas", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var pending, authorized bool
 	var actor, reason string
 	set.BoolVar(&pending, "pending", false, "list pending area proposals")
@@ -92,7 +92,7 @@ func areasCmd(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	result, err := runAreasCommand(ctx, store, areasRequest{command: command, ids: ids, actor: actor, reason: reason})
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)

@@ -36,7 +36,7 @@ func newInitRepo(t *testing.T) string {
 
 func TestInitYesWritesConsentThatPolicyLoadRoundTrips(t *testing.T) {
 	root := newInitRepo(t)
-	code := runInit(initArgs(root, "--decisions", "--decisions-model", "jev-2026-10-01", "--acknowledge-egress", "--model-cli", "claude", "--lane", "contextual"), strings.NewReader(""), os.Stderr)
+	code := standardCLI().runInit(initArgs(root, "--decisions", "--decisions-model", "jev-2026-10-01", "--acknowledge-egress", "--model-cli", "claude", "--lane", "contextual"), strings.NewReader(""), os.Stderr)
 	if code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
@@ -62,7 +62,7 @@ func assertRecordedModelCLI(t *testing.T, p policy.Policy) {
 
 func TestInitWithoutFlagsRecordsReportAndNoConsent(t *testing.T) {
 	root := newInitRepo(t)
-	if code := runInit(initArgs(root), strings.NewReader(""), os.Stderr); code != exitComplete {
+	if code := standardCLI().runInit(initArgs(root), strings.NewReader(""), os.Stderr); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	p := loadCommitted(t, root)
@@ -79,12 +79,12 @@ profile: guardian
 `
 	writeRepoFile(t, root, policy.Path, existing)
 	args := initArgs(root, "--decisions", "--decisions-model", "jev-2026-10-01", "--acknowledge-egress")
-	if code := runInit(args, strings.NewReader(""), os.Stderr); code != exitComplete {
+	if code := standardCLI().runInit(args, strings.NewReader(""), os.Stderr); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	path := filepath.Join(root, filepath.FromSlash(policy.Path))
 	first := readPolicyFile(t, path)
-	if code := runInit(args, strings.NewReader(""), os.Stderr); code != exitComplete {
+	if code := standardCLI().runInit(args, strings.NewReader(""), os.Stderr); code != exitComplete {
 		t.Fatalf("second exit %d", code)
 	}
 	second := readPolicyFile(t, path)
@@ -141,7 +141,7 @@ func TestInitRejectsInconsistentConsent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newInitRepo(t)
-			if code := runInit(initArgs(root, extra...), strings.NewReader(""), os.Stderr); code != exitUnavailable {
+			if code := standardCLI().runInit(initArgs(root, extra...), strings.NewReader(""), os.Stderr); code != exitUnavailable {
 				t.Fatalf("exit %d, want %d", code, exitUnavailable)
 			}
 			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(policy.Path))); err == nil {
@@ -154,7 +154,7 @@ func TestInitRejectsInconsistentConsent(t *testing.T) {
 func TestInitInteractiveRecordsAnswers(t *testing.T) {
 	root := newInitRepo(t)
 	answers := "y\njev-2026-10-01\ny\ny\ncodex\ny\nn\n"
-	if code := runInit([]string{"--root", root}, strings.NewReader(answers), &strings.Builder{}); code != exitComplete {
+	if code := standardCLI().runInit([]string{"--root", root}, strings.NewReader(answers), &strings.Builder{}); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	p := loadCommitted(t, root)
@@ -170,7 +170,7 @@ func TestInitDecisionsPinsJev114ByDefaultAndKeepsAnExistingPin(t *testing.T) {
 		t.Fatalf("default pin %q", policy.DefaultModel)
 	}
 	root := newInitRepo(t)
-	if code := runInit(initArgs(root, "--decisions", "--acknowledge-egress"), strings.NewReader(""), os.Stderr); code != exitComplete {
+	if code := standardCLI().runInit(initArgs(root, "--decisions", "--acknowledge-egress"), strings.NewReader(""), os.Stderr); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	d := loadCommitted(t, root).Decisions()
@@ -179,7 +179,7 @@ func TestInitDecisionsPinsJev114ByDefaultAndKeepsAnExistingPin(t *testing.T) {
 	}
 	// Re-running without a model must not replace the pin, whatever it is.
 	writeRepoFile(t, root, policy.Path, "profile: report\ndecisions:\n  enabled: true\n  provider: jev\n  model: jev-2026-10-01\n  egress_acknowledged: true\n")
-	if code := runInit(initArgs(root, "--decisions", "--acknowledge-egress"), strings.NewReader(""), os.Stderr); code != exitComplete {
+	if code := standardCLI().runInit(initArgs(root, "--decisions", "--acknowledge-egress"), strings.NewReader(""), os.Stderr); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	if got := loadCommitted(t, root).Decisions().Model; got != "jev-2026-10-01" {
@@ -187,7 +187,7 @@ func TestInitDecisionsPinsJev114ByDefaultAndKeepsAnExistingPin(t *testing.T) {
 	}
 	// Interactive: an empty answer takes the default for a new pin.
 	fresh := newInitRepo(t)
-	if code := runInit([]string{"--root", fresh}, strings.NewReader("y\n\ny\nn\n"), &strings.Builder{}); code != exitComplete {
+	if code := standardCLI().runInit([]string{"--root", fresh}, strings.NewReader("y\n\ny\nn\n"), &strings.Builder{}); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	if got := loadCommitted(t, fresh).Decisions().Model; got != policy.DefaultModel {
@@ -197,7 +197,7 @@ func TestInitDecisionsPinsJev114ByDefaultAndKeepsAnExistingPin(t *testing.T) {
 
 func TestInitRecordsABilledCostCap(t *testing.T) {
 	root := newInitRepo(t)
-	if code := runInit(initArgs(root, "--decisions", "--acknowledge-egress", "--max-cost-usd", "0.25"), strings.NewReader(""), os.Stderr); code != exitComplete {
+	if code := standardCLI().runInit(initArgs(root, "--decisions", "--acknowledge-egress", "--max-cost-usd", "0.25"), strings.NewReader(""), os.Stderr); code != exitComplete {
 		t.Fatalf("exit %d", code)
 	}
 	if got := loadCommitted(t, root).Decisions().MaxCostUSD; got != 0.25 {

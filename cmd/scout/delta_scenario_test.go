@@ -112,8 +112,8 @@ func deltaIssues(t *testing.T, report map[string]any) []any {
 // ledgerDeltaIssues reads `scout issues --json` and keeps the claim-bearing issues.
 func ledgerDeltaIssues(t *testing.T, root string) []map[string]any {
 	t.Helper()
-	out, code := captureStdout(t, func() int {
-		return run(t.Context(), []string{"issues", "--root", root, "--json"})
+	out, code := captureStdout(t, func(c cli) int {
+		return c.run(t.Context(), []string{"issues", "--root", root, "--json"})
 	})
 	if code != 0 {
 		t.Fatalf("scout issues exit %d: %s", code, out)
@@ -139,8 +139,8 @@ func TestReadinessMatrixPrintsSection53Rows(t *testing.T) {
 	commitFiles(t, root, "base", map[string]string{"main.go": "package main\n"})
 	t.Setenv("PATH", t.TempDir()+":"+"/usr/bin:/bin")
 	t.Setenv("SCOUT_MODEL_CLI", "")
-	out, code := captureStdout(t, func() int {
-		return run(t.Context(), []string{"readiness", "--matrix", "--root", root})
+	out, code := captureStdout(t, func(c cli) int {
+		return c.run(t.Context(), []string{"readiness", "--matrix", "--root", root})
 	})
 	if code != 0 {
 		t.Fatalf("exit %d", code)

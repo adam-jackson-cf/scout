@@ -12,9 +12,9 @@ import (
 
 // signalsCmd lists recorded descriptive signals (REQ-33, REQ-44). By default
 // it shows the most recent snapshot of each metric per scope.
-func signalsCmd(ctx context.Context, args []string) int {
+func (c cli) signalsCmd(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("signals", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var filter state.SignalFilter
 	var history bool
 	set.StringVar(&filter.ScopeAnchor, "scope", "", "scope anchor: feature:<id> or a directory such as fastapi/dependencies")
@@ -29,7 +29,7 @@ func signalsCmd(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	signals, err := store.ListSignals(ctx, filter)
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
@@ -44,7 +44,7 @@ func signalsCmd(ctx context.Context, args []string) int {
 	for _, signal := range signals {
 		text.WriteString(signalLine(signal) + "\n")
 	}
-	return printStdout(text.String(), exitComplete)
+	return flags.printStdout(text.String(), exitComplete)
 }
 
 func signalLine(s domain.Signal) string {

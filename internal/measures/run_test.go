@@ -39,7 +39,7 @@ func TestRunMeasuresRealScannersOnTemporaryRepository(t *testing.T) {
 		{Path: "pkg/one/tiny.py", ContentDigest: "dt", Eligible: true},
 		{Path: "tests/test_a.py", ContentDigest: "dx", Eligible: true},
 	}
-	result := Run(t.Context(), Config{Root: root, Snapshot: domain.Snapshot{Revision: "rev", WorktreeDigest: "w"}, RunScope: "repository", Files: files})
+	result := Run(boundedTestContext(t), Config{Root: root, Snapshot: domain.Snapshot{Revision: "rev", WorktreeDigest: "w"}, RunScope: "repository", Files: files})
 	if result.LizardErr != "" || result.JscpdErr != "" {
 		t.Fatalf("scanner errors: lizard=%q jscpd=%q", result.LizardErr, result.JscpdErr)
 	}
@@ -102,7 +102,7 @@ func TestRunRecordsCycleMassPerScope(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "pkg", "core", "__init__.py"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result := Run(t.Context(), Config{Root: root, Snapshot: domain.Snapshot{Revision: "rev", WorktreeDigest: "w"}, RunScope: "repository", Files: files})
+	result := Run(boundedTestContext(t), Config{Root: root, Snapshot: domain.Snapshot{Revision: "rev", WorktreeDigest: "w"}, RunScope: "repository", Files: files})
 	cycle := find(t, result.Signals, MetricCycleMass, "pkg/core")
 	if err := cycle.Validate(); err != nil {
 		t.Fatal(err)

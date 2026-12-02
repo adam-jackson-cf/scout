@@ -62,9 +62,9 @@ func (r *mapReconciler) reconcile(ctx context.Context, mapped clawpatch.MapResul
 // mapCmd is `scout map`: the Clawpatch agent map runs only at onboarding (the
 // `--event` check, attempted until one map has completed) and on manual
 // `--refresh` (REQ-13).
-func mapCmd(ctx context.Context, args []string) int {
+func (c cli) mapCmd(ctx context.Context, args []string) int {
 	set := flag.NewFlagSet("map", flag.ContinueOnError)
-	flags := common(set)
+	flags := c.common(set)
 	var force, defaultBranch, authorized bool
 	var event string
 	set.BoolVar(&force, "refresh", false, "force one agent map now")
@@ -86,7 +86,7 @@ func mapCmd(ctx context.Context, args []string) int {
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
 	}
-	defer closeStore(store)
+	defer flags.closeStore(store)
 	client, err := clawpatch.New(root, clawpatch.Config{BinaryPath: cfg.ClawpatchBinary, EgressAuthorized: cfg.ClawpatchEgressAuthorized, Provider: cfg.ClawpatchProvider})
 	if err != nil {
 		return emit(flags, "unavailable", exitUnavailable, nil, err)
