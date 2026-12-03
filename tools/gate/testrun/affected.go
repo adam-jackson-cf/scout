@@ -69,7 +69,7 @@ func (s *session) dependents(changed map[string]bool) (map[string]bool, error) {
 		return map[string]bool{}, nil
 	}
 	args := append([]string{"list", "-test", "-tags", s.col.Tiers.Boundary, "-f", "{{.ImportPath}}|{{join .Deps \",\"}}"}, uniq(pkgs)...)
-	res, err := goCommand(s.col.Root, s.list.env, 5*time.Minute, args...)
+	res, err := goCommand(s.ctx, s.col.Root, s.list.env, 5*time.Minute, args...)
 	if err != nil || res.exit != 0 {
 		return nil, err
 	}

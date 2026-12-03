@@ -116,6 +116,7 @@ type result struct {
 }
 
 type invocation struct {
+	parent  context.Context
 	dir     string
 	env     []string
 	timeout time.Duration
@@ -123,9 +124,9 @@ type invocation struct {
 }
 
 func runTool(inv invocation, bin string, args ...string) (result, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), inv.timeout)
+	ctx, cancel := context.WithTimeout(inv.parent, inv.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := check.Command(ctx, bin, args...)
 	cmd.Dir = inv.dir
 	cmd.Env = append(os.Environ(), inv.env...)
 	if inv.stdin != "" {
@@ -136,7 +137,7 @@ func runTool(inv invocation, bin string, args ...string) (result, error) {
 	err := cmd.Run()
 	res := result{stdout: out.String(), stderr: errb.String()}
 	if ctx.Err() != nil {
-		return res, fmt.Errorf("%s timed out after %s", path.Base(bin), inv.timeout)
+		return res, fmt.Errorf("%s: %w", path.Base(bin), ctx.Err())
 	}
 	if exit, ok := err.(*exec.ExitError); ok {
 		res.exitCode = exit.ExitCode()

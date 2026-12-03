@@ -34,7 +34,7 @@ func runRuff(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	inv := invocation{dir: r.Root, env: toolEnv(r), timeout: 5 * time.Minute}
+	inv := invocation{parent: r.Context(), dir: r.Root, env: toolEnv(r), timeout: 5 * time.Minute}
 	config := filepath.Join(r.Root, "ruff.toml")
 	lint, err := ruffLint(inv, bin, config, r.Root, files)
 	if err != nil {
@@ -127,7 +127,7 @@ func runMypy(r *check.Run) ([]check.Finding, error) {
 		return nil, err
 	}
 	args := append([]string{"--config-file", filepath.Join(r.Root, "mypy.ini"), "--cache-dir", filepath.Join(r.TempDir, "mypy"), "--no-error-summary", "--no-pretty"}, files...)
-	res, err := runTool(invocation{dir: r.Root, env: toolEnv(r), timeout: 5 * time.Minute}, bin, args...)
+	res, err := runTool(invocation{parent: r.Context(), dir: r.Root, env: toolEnv(r), timeout: 5 * time.Minute}, bin, args...)
 	if err != nil {
 		return nil, err
 	}

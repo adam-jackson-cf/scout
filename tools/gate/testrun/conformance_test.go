@@ -3,7 +3,9 @@
 package testrun
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 
@@ -20,15 +22,7 @@ func fixtureRun(t *testing.T, fixture string) *check.Run {
 }
 
 func TestRunReportConformanceCasesProduceTheirVerdicts(t *testing.T) {
-	for id, want := range map[string]string{
-		"t1-network":               "TEST.t1-isolation",
-		"t1-process":               "TEST.t1-isolation",
-		"t1-teardown-process":      "TEST.t1-isolation",
-		"t1-swallowed-violation":   "TEST.t1-isolation",
-		"t1-clean":                 "",
-		"user-data-write":          "TEST.user-data-guard",
-		"user-data-temporary-home": "",
-	} {
+	for id, want := range isolationCases(t) {
 		t.Run(id, func(t *testing.T) {
 			findings, err := runTests(fixtureRun(t, id))
 			if err != nil {
@@ -40,6 +34,35 @@ func TestRunReportConformanceCasesProduceTheirVerdicts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func isolationCases(t *testing.T) map[string]string {
+	t.Helper()
+	cases := map[string]string{"t1-clean": "", "user-data-temporary-home": ""}
+	if runtime.GOOS == "linux" {
+		ns, err := os.Readlink("/proc/self/ns/net")
+		if err != nil {
+			t.Fatal(err)
+		}
+		home, err := accountHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		home, err = realPath(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SCOUT_CONFORMANCE_HOST_NETNS", ns)
+		t.Setenv("SCOUT_CONFORMANCE_REAL_HOME", home)
+		cases["t1-network"], cases["user-data-write"] = "", ""
+		return cases
+	}
+	cases["t1-network"] = "TEST.t1-isolation"
+	cases["t1-process"] = "TEST.t1-isolation"
+	cases["t1-teardown-process"] = "TEST.t1-isolation"
+	cases["t1-swallowed-violation"] = "TEST.t1-isolation"
+	cases["user-data-write"] = "TEST.user-data-guard"
+	return cases
 }
 
 func TestRuntimeSkipKeepsItsOutcomeAndReasonInTheReport(t *testing.T) {

@@ -1,10 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -86,9 +87,14 @@ func listedIssueFiles(t *testing.T, root string, filter []string) []string {
 	return files
 }
 
-func TestRequireAuthorizationRejectsUnauditedMutation(t *testing.T) {
-	if _, _, err := requireAuthorization(false, "reviewer", "triage"); err == nil {
-		t.Fatal("unauthorized mutation was accepted")
+func TestTriageRejectsUnauditedMutation(t *testing.T) {
+	root := t.TempDir()
+	args := []string{"triage", "--root", root, "--id", "test-issue", "--state", "investigating", "--actor", "reviewer", "--reason", "triage"}
+	if code := run(t.Context(), args); code != exitUnavailable {
+		t.Fatalf("unauthorized triage returned exit %d, want %d", code, exitUnavailable)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".scout")); !os.IsNotExist(err) {
+		t.Fatalf("unauthorized triage opened the state store: stat returned %v", err)
 	}
 }
 
@@ -109,25 +115,10 @@ func TestUnknownCommandIsUnavailable(t *testing.T) {
 }
 
 func TestJSONOutcomeExitAgreement(t *testing.T) {
-	originalStdout := os.Stdout
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("create output pipe: %v", err)
-	}
-	os.Stdout = writer
-	defer func() {
-		os.Stdout = originalStdout
-		_ = reader.Close()
-	}()
-
-	code := emit(&commonFlags{json: true}, "gated", engine.ExitGated, nil, nil)
-	_ = writer.Close()
-	encoded, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("read JSON outcome: %v", err)
-	}
+	var out bytes.Buffer
+	code := emit(&commonFlags{json: true, stdout: &out}, "gated", engine.ExitGated, nil, nil)
 	var report outcome
-	if err := json.Unmarshal(encoded, &report); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatalf("decode JSON outcome: %v", err)
 	}
 	if code != 1 || report.ExitCode != code || report.Status != "gated" {

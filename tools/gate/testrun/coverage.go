@@ -56,11 +56,11 @@ func runCoverage(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return floorCheck(s.col.Root, tool, config, merged)
+	return floorCheck(s.ctx, s.col.Root, tool, config, merged)
 }
 
 func (s *session) untestedPackages() ([]string, error) {
-	res, err := goCommand(s.col.Root, s.list.env, 5*time.Minute, "list", "-f", "{{.ImportPath}}\t{{join .GoFiles \",\"}}", "./...")
+	res, err := goCommand(s.ctx, s.col.Root, s.list.env, 5*time.Minute, "list", "-f", "{{.ImportPath}}\t{{join .GoFiles \",\"}}", "./...")
 	if err != nil {
 		return nil, err
 	}
@@ -153,12 +153,15 @@ func mergeProfiles(out string, profiles []string, keep map[string]bool) error {
 	return os.WriteFile(out, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
 }
 
-func floorCheck(root, tool, config, profile string) ([]check.Finding, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+func floorCheck(parent context.Context, root, tool, config, profile string) ([]check.Finding, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, tool, "--config", config, "--profile", profile)
+	cmd := check.Command(ctx, tool, "--config", config, "--profile", profile)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	var exit *exec.ExitError
 	if err == nil {
 		return nil, nil

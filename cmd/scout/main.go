@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -49,6 +50,14 @@ type commonFlags struct {
 	root   string
 	binary string
 	json   bool
+	stdout io.Writer
+}
+
+func (f *commonFlags) output() io.Writer {
+	if f != nil && f.stdout != nil {
+		return f.stdout
+	}
+	return os.Stdout
 }
 
 func common(set *flag.FlagSet) *commonFlags {
@@ -93,12 +102,13 @@ func capabilityReason(check engine.Capability) string {
 }
 
 func emit(flags *commonFlags, status string, code int, result any, err error) int {
+	stdout := flags.output()
 	reply := outcome{Status: status, ExitCode: code, Result: result}
 	if err != nil {
 		reply.Error = sanitized(err.Error())
 	}
 	if flags != nil && flags.json {
-		if encodeErr := json.NewEncoder(os.Stdout).Encode(reply); encodeErr != nil {
+		if encodeErr := json.NewEncoder(stdout).Encode(reply); encodeErr != nil {
 			return exitUnavailable
 		}
 	} else if err != nil {
@@ -109,7 +119,7 @@ func emit(flags *commonFlags, status string, code int, result any, err error) in
 			fmt.Fprintln(os.Stderr, "scout:", marshalErr)
 			return exitUnavailable
 		}
-		if _, writeErr := fmt.Fprintln(os.Stdout, string(encoded)); writeErr != nil {
+		if _, writeErr := fmt.Fprintln(stdout, string(encoded)); writeErr != nil {
 			return exitUnavailable
 		}
 	}

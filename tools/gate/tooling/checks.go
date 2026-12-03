@@ -11,6 +11,6 @@ func Checks() []check.Check {
 		{Name: "ruff", Rules: []string{"RUFF.*"}, Run: runRuff},
 		{Name: "mypy", Rules: []string{"MYPY.*"}, Run: runMypy},
 		{Name: "parity", Rules: []string{"PARITY.*"}, Run: runParity},
-		{Name: "dependency-audit", Rules: []string{"SECURITY.dependency-audit"}, Run: runAudit},
+		{Name: "dependency-audit", Rules: []string{"SECURITY.dependency-audit"}, Modes: []check.Mode{check.CI}, Run: runAudit},
 	}
 }

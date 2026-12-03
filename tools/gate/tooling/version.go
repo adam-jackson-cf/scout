@@ -40,7 +40,7 @@ func resolveTool(r *check.Run, t pinnedTool) (string, error) {
 	if want == "" {
 		return "", fmt.Errorf("%s does not pin %s", toolchain.ManifestPath, t.key)
 	}
-	res, err := runTool(invocation{dir: r.Root, timeout: 30 * time.Second}, bin, t.args...)
+	res, err := runTool(invocation{parent: r.Context(), dir: r.Root, timeout: 30 * time.Second}, bin, t.args...)
 	if err != nil {
 		return "", err
 	}

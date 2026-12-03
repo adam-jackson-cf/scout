@@ -107,7 +107,10 @@ func (ps *pkgState) apply(ev event) {
 	if ev.Test == "" {
 		switch ev.Action {
 		case "pass", "fail", "skip":
-			ps.outcome, ps.elapsed = ev.Action, ev.Elapsed
+			if ps.outcome != "fail" {
+				ps.outcome = ev.Action
+			}
+			ps.elapsed += ev.Elapsed
 		case "output":
 			ps.output.WriteString(ev.Output)
 		}

@@ -375,7 +375,7 @@ func runOSV(r *check.Run, locks []lockFile) (osvRun, error) {
 	for _, l := range locks {
 		args = append(args, "--lockfile="+l.parseAs+":"+filepath.Join(r.Root, l.path))
 	}
-	res, err := runTool(invocation{dir: r.TempDir, timeout: 5 * time.Minute}, bin, args...)
+	res, err := runTool(invocation{parent: r.Context(), dir: r.TempDir, timeout: 5 * time.Minute}, bin, args...)
 	if err != nil {
 		return osvRun{}, err
 	}

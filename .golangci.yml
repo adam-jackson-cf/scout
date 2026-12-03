@@ -7,12 +7,50 @@ run:
 linters:
   default: standard
   enable:
+    - depguard
     - funlen
     - forbidigo
     - gocyclo
     - nolintlint
     - revive
   settings:
+    depguard:
+      rules:
+        command-entrypoints:
+          list-mode: lax
+          deny:
+            - pkg: scout/cmd/
+              desc: Put shared code in internal packages and call it from commands.
+        product-code:
+          list-mode: lax
+          files:
+            - '**/cmd/**/*.go'
+            - '**/internal/**/*.go'
+          deny:
+            - pkg: scout/tools/gate
+              desc: Keep repository gate code out of the Scout binary.
+        foundation:
+          list-mode: lax
+          files:
+            - '**/internal/{domain,eval,guardrails,modelcli,policy,redact,sandbox}/**'
+            - '**/internal/decisions/thresholds/**'
+          deny:
+            - pkg: scout/
+              desc: Keep foundation packages independent of other Scout layers.
+        shared-services:
+          list-mode: lax
+          files:
+            - '**/internal/**/*.go'
+            - '!**/internal/{association,engine,shadow,web}/**'
+          deny:
+            - pkg: scout/internal/association
+              desc: Pass data or a narrow interface down from association.
+            - pkg: scout/internal/engine
+              desc: Pass data or a narrow interface down from the engine.
+            - pkg: scout/internal/shadow
+              desc: Pass data or a narrow interface down from shadow.
+            - pkg: scout/internal/web
+              desc: Pass data or a narrow interface down from the web layer.
     funlen:
       lines: -1
       statements: 50

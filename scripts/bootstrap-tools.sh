@@ -4,6 +4,7 @@
 #   scripts/bootstrap-tools.sh            install or repair; idempotent
 #   scripts/bootstrap-tools.sh --relock   regenerate toolchain/python-requirements.lock and
 #                                         toolchain/node/package-lock.json, then install
+#   scripts/bootstrap-tools.sh --install-hooks   enable the commit hook in this worktree
 #   source .tools/activate                use the toolchain in this shell; `scout_deactivate` undoes it
 #
 # Pins: toolchain/versions.env; download checksums: toolchain/checksums.sha256; Clawpatch: the
@@ -23,11 +24,29 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 toolchain="$repo/toolchain"
 tools="${SCOUT_TOOLS_DIR:-$repo/.tools}"
 
+install_hooks() {
+  # Shared core.worktree and a true core.bare must be migrated before enabling
+  # per-worktree config. Scout's ordinary non-bare clones need no migration.
+  if [[ "$(git -C "$repo" config --local --bool --get extensions.worktreeConfig || true)" != true ]]; then
+    if git -C "$repo" config --local --get core.worktree >/dev/null \
+      || [[ "$(git -C "$repo" config --local --bool --get core.bare || true)" == true ]]; then
+      die "move shared core.worktree or core.bare to the primary checkout's worktree config before enabling hooks"
+    fi
+    git -C "$repo" config --local extensions.worktreeConfig true
+  fi
+  git -C "$repo" config --worktree core.hooksPath .githooks
+  log "installed the commit hook for $repo"
+}
+
 relock=false
 case "${1:-}" in
   "") ;;
   --relock) relock=true ;;
-  *) die "usage: scripts/bootstrap-tools.sh [--relock]" ;;
+  --install-hooks)
+    install_hooks
+    exit 0
+    ;;
+  *) die "usage: scripts/bootstrap-tools.sh [--relock | --install-hooks]" ;;
 esac
 
 for prerequisite in curl tar git; do
@@ -68,7 +87,8 @@ GO_TEST_COVERAGE_VERSION="$(pin GO_TEST_COVERAGE_VERSION)"
 
 # Go is the bootstrap prerequisite for GOTOOLCHAIN's verified pinned download.
 command -v go >/dev/null 2>&1 || die "Go is required: install Go with mise (mise use go@$GO_VERSION), then rerun scripts/bootstrap-tools.sh"
-GOTOOLCHAIN="go$GO_VERSION" go version >/dev/null || die "cannot activate pinned Go $GO_VERSION; install it with mise use go@$GO_VERSION"
+go_root="$(cd "$repo" && GOTOOLCHAIN="go$GO_VERSION" go env GOROOT)" || die "cannot activate pinned Go $GO_VERSION; install it with mise use go@$GO_VERSION"
+(cd "$repo" && GOTOOLCHAIN=local CGO_ENABLED=0 "$go_root/bin/go" mod download)
 
 host_kernel="$(uname -s)"
 host_machine="$(uname -m)"
@@ -321,6 +341,9 @@ install_go_test_coverage
 install_shfmt
 link_tools
 install_clawpatch
+# Use the verified toolchain directly in the offline hook, even when the Go
+# launcher on PATH would normally resolve it through the checksum database.
+ln -sfn "$go_root/bin/go" "$tools/bin/go"
 write_activate
 report_system
 log "ready: source $tools/activate"
