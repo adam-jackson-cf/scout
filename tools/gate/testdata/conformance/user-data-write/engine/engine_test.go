@@ -28,11 +28,49 @@ func assertReadOnlyHome(t *testing.T) {
 	if home == "" || err != nil {
 		t.Fatalf("cannot inspect the real home mount: %v", err)
 	}
-	for _, line := range strings.Split(string(mounts), "\n") {
+	mount, readOnly := effectiveMount(string(mounts), home)
+	if !readOnly {
+		t.Fatalf("real home %q is not on a read-only mount (effective mount %q)", home, mount)
+	}
+}
+
+func effectiveMount(mountInfo, home string) (string, bool) {
+	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+	var mount string
+	var readOnly bool
+	for _, line := range strings.Split(mountInfo, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) >= 6 && fields[4] == home && strings.HasPrefix(fields[5], "ro,") {
-			return
+		if len(fields) < 6 {
+			continue
+		}
+		dir := unescape.Replace(fields[4])
+		if len(dir) >= len(mount) && (dir == home || strings.HasPrefix(home, strings.TrimSuffix(dir, "/")+"/")) {
+			mount = dir
+			options, _, _ := strings.Cut(fields[5], ",")
+			readOnly = options == "ro"
 		}
 	}
-	t.Fatalf("real home %q is missing its read-only bind mount", home)
+	return mount, readOnly
+}
+
+func TestEffectiveMountForHome(t *testing.T) {
+	const mounts = `1 0 0:1 / / ro - rootfs rootfs rw
+2 1 0:2 / /tmp rw - tmpfs tmpfs rw
+3 1 0:3 / /home/test\040user/tmp rw - tmpfs tmpfs rw
+4 1 0:4 / /home/test rw - tmpfs tmpfs rw
+5 4 0:4 / /home/test/readonly ro - tmpfs tmpfs rw`
+	for _, tc := range []struct {
+		home  string
+		mount string
+		ro    bool
+	}{
+		{"/home/test user", "/", true},
+		{"/home/test", "/home/test", false},
+		{"/home/test/readonly", "/home/test/readonly", true},
+		{"/home/test user/tmp/fixture", "/home/test user/tmp", false},
+	} {
+		if mount, ro := effectiveMount(mounts, tc.home); mount != tc.mount || ro != tc.ro {
+			t.Errorf("effective mount for %q = %q, read-only %t, want %q, read-only %t", tc.home, mount, ro, tc.mount, tc.ro)
+		}
+	}
 }

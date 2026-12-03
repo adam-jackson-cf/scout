@@ -56,7 +56,7 @@ func runCoverage(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return floorCheck(s.ctx, s.col.Root, tool, config, merged)
+	return floorCheck(r, s.col.Root, tool, config, merged)
 }
 
 func (s *session) untestedPackages() ([]string, error) {
@@ -153,11 +153,14 @@ func mergeProfiles(out string, profiles []string, keep map[string]bool) error {
 	return os.WriteFile(out, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
 }
 
-func floorCheck(parent context.Context, root, tool, config, profile string) ([]check.Finding, error) {
-	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
+func floorCheck(r *check.Run, root, tool, config, profile string) ([]check.Finding, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	cmd := check.Command(ctx, tool, "--config", config, "--profile", profile)
-	cmd.Dir = root
+	args := []string{"--config", config, "--profile", profile}
+	if r.Mode == check.Commit {
+		args = append(args, "--threshold-total", "60")
+	}
+	cmd := check.Command(ctx, root, nil, tool, args...)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

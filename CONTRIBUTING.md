@@ -28,8 +28,10 @@ Run the gate by hand with the toolchain activated. The offline commit gate
 uses the bootstrapped tools and Go module cache. It runs T1 within a 120-second
 wall-clock budget and runs the T2 tests affected by staged changes. CI runs all
 T1 and T2 tests plus deferred T1 within a 300-second gate budget. Large T2
-packages run in separate test processes. Both gates check the coverage floors
-in `.testcoverage.yml`.
+packages run in separate test processes. CI enforces the 68% total coverage
+floor in `.testcoverage.yml`. Commit enforces a 60% total coverage floor for
+its smaller test selection. Both use the 85% floor when judging the association
+package.
 Use `--only` and `--path` to narrow a run to named checks and paths:
 
 ```sh

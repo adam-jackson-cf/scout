@@ -80,12 +80,11 @@ func (c Check) Runs(m Mode) bool {
 func (r *Run) Git(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	cmd := Command(ctx, "git", args...)
-	cmd.Dir = r.Root
-	cmd.Env = r.GitEnv()
+	env := r.GitEnv()
 	if len(args) > 0 && args[0] == "-C" {
-		cmd.Env = os.Environ()
+		env = os.Environ()
 	}
+	cmd := Command(ctx, r.Root, env, "git", args...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -106,6 +105,14 @@ func (r *Run) RequireStagedWorktree() error {
 	}
 	if unstaged != "" || untracked != "" {
 		return fmt.Errorf("commit requires a staged-only worktree; stage or stash unstaged edits and untracked files (see git status --short)")
+	}
+	ignored, err := r.Git("ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--",
+		"*.go", ":(exclude).tools/**", ":(exclude)third_party/**")
+	if err != nil {
+		return err
+	}
+	if first, _, _ := strings.Cut(ignored, "\x00"); first != "" {
+		return fmt.Errorf("commit requires a staged-only worktree; remove ignored Go source %q or explicitly stage it if it belongs in the commit", first)
 	}
 	return nil
 }

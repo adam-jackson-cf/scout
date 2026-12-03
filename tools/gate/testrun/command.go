@@ -21,9 +21,7 @@ type result struct {
 func goCommand(parent context.Context, dir string, env []string, limit time.Duration, args ...string) (result, error) {
 	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
-	cmd := check.Command(ctx, "go", args...)
-	cmd.Dir = dir
-	cmd.Env = env
+	cmd := check.Command(ctx, dir, env, "go", args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	start := time.Now()

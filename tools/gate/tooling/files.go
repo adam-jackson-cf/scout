@@ -126,9 +126,7 @@ type invocation struct {
 func runTool(inv invocation, bin string, args ...string) (result, error) {
 	ctx, cancel := context.WithTimeout(inv.parent, inv.timeout)
 	defer cancel()
-	cmd := check.Command(ctx, bin, args...)
-	cmd.Dir = inv.dir
-	cmd.Env = append(os.Environ(), inv.env...)
+	cmd := check.Command(ctx, inv.dir, append(os.Environ(), inv.env...), bin, args...)
 	if inv.stdin != "" {
 		cmd.Stdin = strings.NewReader(inv.stdin)
 	}
