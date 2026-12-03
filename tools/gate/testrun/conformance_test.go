@@ -3,11 +3,14 @@
 package testrun
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	"scout/tools/gate/check"
 )
@@ -18,7 +21,41 @@ func fixtureRun(t *testing.T, fixture string) *check.Run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &check.Run{Root: root, Mode: check.CI, Paths: []string{filepath.Join("tools", "gate", "testdata", "conformance", fixture)}, Explicit: true, TempDir: t.TempDir()}
+	deadline, _ := t.Deadline()
+	if raw := os.Getenv(check.DeadlineEnv); raw != "" {
+		outer, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Cancel the nested process groups before the outer command kills this test.
+		outer = outer.Add(-2 * time.Second)
+		if deadline.IsZero() || outer.Before(deadline) {
+			deadline = outer
+		}
+	}
+	ctx := t.Context()
+	if !deadline.IsZero() {
+		bounded, cancel := context.WithDeadline(ctx, deadline)
+		t.Cleanup(cancel)
+		ctx = bounded
+	}
+	return &check.Run{Deadline: ctx, Root: root, Mode: check.CI, Paths: []string{filepath.Join("tools", "gate", "testdata", "conformance", fixture)}, Explicit: true, TempDir: t.TempDir()}
+}
+
+func TestFixtureRunInheritsCommandDeadline(t *testing.T) {
+	deadline := time.Now().Add(-time.Second)
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
+	defer cancel()
+	cmd := check.Command(ctx, "", []string{check.DeadlineEnv + "=stale"}, "go", "version")
+	for _, entry := range cmd.Environ() {
+		if value, ok := strings.CutPrefix(entry, check.DeadlineEnv+"="); ok {
+			t.Setenv(check.DeadlineEnv, value)
+		}
+	}
+	fixture := fixtureRun(t, "t1-clean").Context()
+	if got, ok := fixture.Deadline(); !ok || !got.Before(deadline) || fixture.Err() != context.DeadlineExceeded {
+		t.Fatalf("fixture context has deadline %v and error %v, want a deadline before %v and immediate cancellation", got, fixture.Err(), deadline)
+	}
 }
 
 func TestRunReportConformanceCasesProduceTheirVerdicts(t *testing.T) {
