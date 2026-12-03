@@ -16,30 +16,39 @@ Tool pins live only in `toolchain/versions.env`; when changing an allowed develo
 tool pin, update its package metadata and run `scripts/bootstrap-tools.sh --relock`.
 Scanner and Clawpatch upgrades require their compatibility review.
 
-Install the commit hook once per clone (agent machines included); it runs the
-repository gate on every commit and blocks on any finding:
+Install the commit hook in each checkout, including linked worktrees. It runs
+the repository gate on every commit and requires a staged-only worktree.
+Stage or stash unstaged changes and untracked files before committing.
 
 ```sh
-git config core.hooksPath .githooks
+scripts/bootstrap-tools.sh --install-hooks
 ```
 
-Run the gate by hand with the toolchain activated. At commit, the gate runs T1
-and the T2 tests affected by staged changes. In CI it runs all T1 and T2 tests
-plus any deferred T1 tests. Both check the coverage floors in `.testcoverage.yml`.
+Run the gate by hand with the toolchain activated. The offline commit gate
+uses the bootstrapped tools and Go module cache. It runs T1 within a 120-second
+wall-clock budget and runs the T2 tests affected by staged changes. CI runs all
+T1 and T2 tests plus deferred T1 within a 300-second gate budget. Large T2
+packages run in separate test processes. Both gates check the coverage floors
+in `.testcoverage.yml`.
 Use `--only` and `--path` to narrow a run to named checks and paths:
 
 ```sh
 go run ./tools/gate commit
 go run ./tools/gate ci
+CI_GATE_OFFLINE=1 go run ./tools/gate ci --skip-audit
+bash scripts/audit-dependencies.sh
 go run ./tools/gate list
 ```
 
+CI runs the lockfile audit by default. `--skip-audit`, `CI_GATE_OFFLINE=1` and
+`SCOUT_SKIP_AUDIT=1` each omit it. The standalone audit always runs online.
+
 `run --tier` runs exactly one test tier, with the same selection, T1 sandbox and
 temporary HOME as the hook. On macOS the T1 sandbox fails a test that starts a
-process, uses the network or writes under the real home. On Linux it blocks the
-network and the real home only, and does not block process creation; the required
-CI jobs run on macOS, so CI always applies the full sandbox (owner decision,
-2026-11-30). Use it instead of `go test ./...`, which also runs the frozen
+process, uses the network or writes under the real home. On Linux bubblewrap
+creates a private network namespace and mounts the real home read-only. The
+required CI jobs run on macOS for process isolation (owner decision,
+2026-11-30). Use the gate tiers in place of `go test ./...`, which also runs the frozen
 `evaluation/` study tests and runs no T2 test:
 
 ```sh

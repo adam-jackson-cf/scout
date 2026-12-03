@@ -3,6 +3,7 @@ package testrun
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -104,7 +105,7 @@ func (l *listing) listAll(r *check.Run) (map[string]map[string]bool, error) {
 		wg.Add(1)
 		go func(key, tags string) {
 			defer wg.Done()
-			ids, fails, err := l.list(tags)
+			ids, fails, err := l.list(r.Context(), tags)
 			mu.Lock()
 			defer mu.Unlock()
 			out[key] = ids
@@ -123,13 +124,13 @@ func (l *listing) listAll(r *check.Run) (map[string]map[string]bool, error) {
 	return out, nil
 }
 
-func (l *listing) list(tags string) (map[string]bool, []check.Finding, error) {
+func (l *listing) list(ctx context.Context, tags string) (map[string]bool, []check.Finding, error) {
 	args := []string{"test", "-json", "-list", "^(Test|Benchmark|Example|Fuzz)"}
 	if tags != "" {
 		args = append(args, "-tags", tags)
 	}
 	args = append(args, l.packages...)
-	res, err := goCommand(l.col.Root, l.env, 20*time.Minute, args...)
+	res, err := goCommand(ctx, l.col.Root, l.env, 20*time.Minute, args...)
 	if err != nil {
 		return nil, nil, err
 	}

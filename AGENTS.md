@@ -1,5 +1,10 @@
 # Scout project rules
 
+## Working in Scout
+
+- Use [code-structure](.agents/skills/code-structure/SKILL.md) to find package owners, respect import boundaries and select repository checks.
+- Use [writing-tests](.agents/skills/writing-tests/SKILL.md) when adding, fixing or moving tests between tiers.
+
 ## Experiment rules
 
 These apply to every Scout **product** experiment under `evaluation/` (design REQ-42: X1–X6, X9–X11) and to

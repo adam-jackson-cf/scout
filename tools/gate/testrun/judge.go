@@ -103,7 +103,7 @@ func (s *session) homeWrite(tier, pkg, name string) bool {
 	if tier == TierT1Deferred {
 		args = append(args, "-tags", s.col.Tiers.Deferred)
 	}
-	res, err := goCommand(s.col.Root, s.list.env, 2*s.timeout, append(args, pkg)...)
+	res, err := goCommand(s.ctx, s.col.Root, s.list.env, 2*s.timeout, append(args, pkg)...)
 	return err == nil && res.exit != 0 && strings.Contains(string(res.out), "signal: killed")
 }
 

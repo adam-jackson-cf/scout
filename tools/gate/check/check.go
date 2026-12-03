@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -42,6 +41,7 @@ type Change struct {
 }
 
 type Run struct {
+	Deadline  context.Context
 	Root      string
 	Mode      Mode
 	Paths     []string
@@ -49,6 +49,13 @@ type Run struct {
 	IndexFile string
 	Tier      string
 	TempDir   string
+}
+
+func (r *Run) Context() context.Context {
+	if r.Deadline != nil {
+		return r.Deadline
+	}
+	return context.Background()
 }
 
 type Check struct {
@@ -71,9 +78,9 @@ func (c Check) Runs(m Mode) bool {
 }
 
 func (r *Run) Git(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := Command(ctx, "git", args...)
 	cmd.Dir = r.Root
 	cmd.Env = r.GitEnv()
 	if len(args) > 0 && args[0] == "-C" {
@@ -85,6 +92,22 @@ func (r *Run) Git(args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
 	}
 	return out.String(), nil
+}
+
+// RequireStagedWorktree keeps checks that read disk in sync with the commit index.
+func (r *Run) RequireStagedWorktree() error {
+	unstaged, err := r.Git("diff", "--name-only", "-z", "--ignore-submodules=none", "--no-ext-diff", "--no-textconv")
+	if err != nil {
+		return err
+	}
+	untracked, err := r.Git("ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return err
+	}
+	if unstaged != "" || untracked != "" {
+		return fmt.Errorf("commit requires a staged-only worktree; stage or stash unstaged edits and untracked files (see git status --short)")
+	}
+	return nil
 }
 
 func (r *Run) StagedChanges() ([]Change, error) {

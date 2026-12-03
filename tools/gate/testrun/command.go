@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"scout/tools/gate/check"
 )
 
 type result struct {
@@ -16,10 +18,10 @@ type result struct {
 	started time.Time
 }
 
-func goCommand(dir string, env []string, limit time.Duration, args ...string) (result, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+func goCommand(parent context.Context, dir string, env []string, limit time.Duration, args ...string) (result, error) {
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd := check.Command(ctx, "go", args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	var out bytes.Buffer
@@ -28,7 +30,7 @@ func goCommand(dir string, env []string, limit time.Duration, args ...string) (r
 	err := cmd.Run()
 	res := result{out: out.Bytes(), elapsed: time.Since(start), started: start}
 	if ctx.Err() != nil {
-		return res, fmt.Errorf("go %s: exceeded %s", strings.Join(args, " "), limit)
+		return res, fmt.Errorf("go %s: %w", args[0], ctx.Err())
 	}
 	if exit, ok := err.(*exec.ExitError); ok {
 		res.exit = exit.ExitCode()
@@ -37,8 +39,8 @@ func goCommand(dir string, env []string, limit time.Duration, args ...string) (r
 	return res, err
 }
 
-func goEnv(dir string, keys ...string) (map[string]string, error) {
-	res, err := goCommand(dir, nil, time.Minute, append([]string{"env"}, keys...)...)
+func goEnv(ctx context.Context, dir string, keys ...string) (map[string]string, error) {
+	res, err := goCommand(ctx, dir, nil, time.Minute, append([]string{"env"}, keys...)...)
 	if err != nil {
 		return nil, err
 	}

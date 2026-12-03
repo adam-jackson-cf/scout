@@ -21,7 +21,7 @@ func runShellcheck(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := runTool(invocation{dir: r.Root, timeout: 5 * time.Minute}, bin, append([]string{"--format=gcc", "--"}, files...)...)
+	res, err := runTool(invocation{parent: r.Context(), dir: r.Root, timeout: 5 * time.Minute}, bin, append([]string{"--format=gcc", "--"}, files...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func runShfmt(r *check.Run) ([]check.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := runTool(invocation{dir: r.Root, timeout: 2 * time.Minute}, bin, append([]string{"--list"}, files...)...)
+	res, err := runTool(invocation{parent: r.Context(), dir: r.Root, timeout: 2 * time.Minute}, bin, append([]string{"--list"}, files...)...)
 	if err != nil {
 		return nil, err
 	}

@@ -70,7 +70,7 @@ func runGolangci(r *check.Run) ([]check.Finding, error) {
 	}
 	report := filepath.Join(r.TempDir, "golangci.json")
 	args := append([]string{"run", "--config", filepath.Join(r.Root, ".golangci.yml"), "--output.json.path=" + report, "--output.text.path=" + filepath.Join(r.TempDir, "golangci.txt"), "--show-stats=false"}, dirs...)
-	res, err := runTool(invocation{dir: r.Root, timeout: 10 * time.Minute}, bin, args...)
+	res, err := runTool(invocation{parent: r.Context(), dir: r.Root, timeout: 10 * time.Minute}, bin, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -2,4 +2,12 @@
 set -euo pipefail
 top="$(git rev-parse --show-toplevel)"
 cd "$top"
-exec go run ./tools/gate commit
+tools="${SCOUT_TOOLS_DIR:-$top/.tools}"
+if [[ ! -x "$tools/bin/go" || ! -r "$tools/activate" ]]; then
+	printf 'pre-commit: run scripts/bootstrap-tools.sh to install the pinned toolchain\n' >&2
+	exit 1
+fi
+# shellcheck source=/dev/null
+source "$tools/activate"
+export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GONOPROXY=none GOSUMDB=off GOVCS='*:off'
+exec "$tools/bin/go" run ./tools/gate commit

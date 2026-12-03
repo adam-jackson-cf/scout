@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/user"
@@ -16,16 +17,22 @@ import (
 )
 
 type session struct {
+	ctx      context.Context
 	once     sync.Once
 	err      error
 	col      *testsource.Collection
 	list     *listing
-	reports  map[string]string
+	reports  map[string]tierReport
 	covers   map[string]string
 	untested []string
 	guard    sandbox
 	realHome string
 	timeout  time.Duration
+}
+
+type tierReport struct {
+	path string
+	err  error
 }
 
 var (
@@ -38,7 +45,7 @@ func sessionFor(r *check.Run) *session {
 	defer mu.Unlock()
 	s := sessions[r]
 	if s == nil {
-		s = &session{reports: map[string]string{}, covers: map[string]string{}}
+		s = &session{ctx: r.Context(), reports: map[string]tierReport{}, covers: map[string]string{}}
 		sessions[r] = s
 	}
 	return s
@@ -65,7 +72,7 @@ func (s *session) load(r *check.Run) error {
 }
 
 func (s *session) environment(r *check.Run) ([]string, error) {
-	vals, err := goEnv(s.col.Root, "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV")
+	vals, err := goEnv(s.ctx, s.col.Root, "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV")
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +131,22 @@ func (s *session) tiersFor(r *check.Run) ([]string, error) {
 }
 
 func (s *session) run(r *check.Run, tier string) (string, error) {
-	if p, ok := s.reports[tier]; ok {
-		return p, nil
+	report, ok := s.reports[tier]
+	if !ok {
+		report.path, report.err = s.runTier(r, tier)
+		s.reports[tier] = report
 	}
+	return report.path, report.err
+}
+
+const t1Budget = 120 * time.Second
+
+func (s *session) runTier(r *check.Run, tier string) (string, error) {
 	want, err := s.selection(r, tier)
 	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(r.TempDir, "report-"+tier+".xml")
-	s.reports[tier] = path
 	if len(want) == 0 {
 		return path, WriteReport(path, Report{Tier: tier, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)})
 	}
@@ -144,27 +158,53 @@ func (s *session) run(r *check.Run, tier string) (string, error) {
 		}
 		runs[0] = append(runs[0], s.untested...)
 	}
-	res, err := s.execute(runs, cover)
+	res, err := s.executeTier(r.Mode, tier, runs, cover)
 	if err != nil {
 		return "", err
 	}
 	return path, WriteReport(path, Normalise(tier, guard, res, parseEvents(res.out)))
 }
 
-func (s *session) execute(runs [][]string, cover string) (result, error) {
-	var all result
+func (s *session) executeTier(mode check.Mode, tier string, runs [][]string, cover string) (result, error) {
+	if tier == TierT2 {
+		return s.execute(s.ctx, runs, cover, t2Workers)
+	}
+	if tier != TierT1 || mode != check.Commit {
+		return s.execute(s.ctx, runs, cover, 1)
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, t1Budget)
+	defer cancel()
+	res, err := s.execute(ctx, runs, cover, 1)
+	if ctx.Err() != nil {
+		return res, fmt.Errorf("T1 exceeded its %s wall-clock budget: %w", t1Budget, ctx.Err())
+	}
+	return res, err
+}
+
+const (
+	t2Workers       = 4
+	t2ShardMinTests = 16
+)
+
+func (s *session) execute(ctx context.Context, runs [][]string, cover string, workers int) (result, error) {
 	var parts []string
-	for i, args := range runs {
-		if cover != "" {
-			part := fmt.Sprintf("%s.%d", cover, i)
-			parts = append(parts, part)
-			args = append([]string{args[0], "-coverprofile=" + part}, args[1:]...)
+	if cover != "" {
+		for i, args := range runs {
+			parts = append(parts, fmt.Sprintf("%s.%d", cover, i))
+			runs[i] = append([]string{args[0], "-coverprofile=" + parts[i]}, args[1:]...)
 		}
-		res, err := goCommand(s.col.Root, s.list.env, 4*s.timeout+10*time.Minute, args...)
-		if err != nil {
-			return res, err
+	}
+	start := time.Now()
+	results, errs := s.runInvocations(ctx, runs, workers)
+	all := result{started: start, elapsed: time.Since(start)}
+	for i, res := range results {
+		if errs[i] != nil {
+			return all, errs[i]
 		}
-		all = combine(all, res, i == 0)
+		all.out = append(all.out, res.out...)
+		if all.exit == 0 {
+			all.exit = res.exit
+		}
 	}
 	if cover == "" {
 		return all, nil
@@ -172,16 +212,19 @@ func (s *session) execute(runs [][]string, cover string) (result, error) {
 	return all, mergeProfiles(cover, parts, nil)
 }
 
-func combine(all, res result, first bool) result {
-	if first {
-		return res
+func (s *session) runInvocations(ctx context.Context, runs [][]string, workers int) ([]result, []error) {
+	results, errs := make([]result, len(runs)), make([]error, len(runs))
+	workers = min(workers, len(runs))
+	var wg sync.WaitGroup
+	for worker := range workers {
+		wg.Go(func() {
+			for i := worker; i < len(runs); i += workers {
+				results[i], errs[i] = goCommand(ctx, s.col.Root, s.list.env, 4*s.timeout+10*time.Minute, runs[i]...)
+			}
+		})
 	}
-	all.out = append(all.out, res.out...)
-	all.elapsed += res.elapsed
-	if all.exit == 0 {
-		all.exit = res.exit
-	}
-	return all
+	wg.Wait()
+	return results, errs
 }
 
 func (s *session) invocations(tier string, want map[string]bool) ([][]string, string) {
@@ -204,16 +247,37 @@ func (s *session) invocations(tier string, want map[string]bool) ([][]string, st
 	var shared []string
 	var runs [][]string
 	for _, pkg := range sortedKeys(pkgs, nil) {
-		if s.collides(pkg, names, want) {
-			runs = append(runs, append(append(append([]string{}, flags...), "-run", runPattern(byPkg[pkg])), pkg))
-			continue
+		switch {
+		case tier == TierT2 && len(byPkg[pkg]) >= t2ShardMinTests:
+			runs = append(runs, shardPackage(flags, pkg, byPkg[pkg])...)
+		case s.collides(pkg, names, want):
+			runs = append(runs, packageRun(flags, pkg, runPattern(byPkg[pkg])))
+		default:
+			shared = append(shared, pkg)
 		}
-		shared = append(shared, pkg)
 	}
 	if len(shared) > 0 {
 		runs = append([][]string{append(append(append([]string{}, flags...), "-run", runPattern(names)), shared...)}, runs...)
 	}
 	return runs, guard
+}
+
+// Give large boundary packages separate processes so CLI tests can overlap
+// without sharing stdout, environment variables or other process-wide state.
+func shardPackage(flags []string, pkg string, names map[string]bool) [][]string {
+	var shards [t2Workers][]string
+	for i, name := range sortedKeys(names, regexp.QuoteMeta) {
+		shards[i%len(shards)] = append(shards[i%len(shards)], name)
+	}
+	var runs [][]string
+	for _, names := range shards {
+		runs = append(runs, packageRun(flags, pkg, "^("+strings.Join(names, "|")+")$"))
+	}
+	return runs
+}
+
+func packageRun(flags []string, pkg, pattern string) []string {
+	return append(append([]string{}, flags...), "-run", pattern, pkg)
 }
 
 func (s *session) collides(pkg string, names, want map[string]bool) bool {
