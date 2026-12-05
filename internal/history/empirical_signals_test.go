@@ -346,3 +346,72 @@ func TestHasCoChangeSiblingWindowBounds(t *testing.T) {
 		t.Fatal("empty change should not match")
 	}
 }
+
+func TestCoChangeCouplingExcludesIncompleteHorizon(t *testing.T) {
+	base := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	opts := Options{Scopes: []Scope{t1Scope("pkg", "pkg")}, Snapshot: "snap-horizon"}
+
+	// (a) All 25 changes fall inside the final 24h before the latest commit -> insufficient.
+	recentOnly := make([]Commit, 0, 25)
+	for i := 0; i < 25; i++ {
+		recentOnly = append(recentOnly, Commit{
+			Hash: fmt.Sprintf("rec%02d", i), AuthorName: "dev", AuthorEmail: "d@e.com",
+			Time: base.Add(time.Duration(i) * 30 * time.Minute), Parents: 1,
+			Files: []FileChange{{Path: "pkg/solo.go", Added: 1}},
+		})
+	}
+	recentSigs := Compute(recentOnly, opts)
+	assertValidDescriptive(t, recentSigs)
+	recCC := findSignal(t, recentSigs, "scout.cochange_coupling@1", "pkg", "2026-Q1")
+	assertMissing(t, "all-recent history", recCC, domain.SignalInsufficient)
+	if recCC.Detail["observed"] != 0 || recCC.Detail["coupled"] != 0 {
+		t.Fatalf("all-recent detail = %+v, want observed=0 coupled=0", recCC.Detail)
+	}
+
+	// (b) Mix of 20 complete-horizon changes (10 coupled, 10 uncoupled) and 6 final-24h changes.
+	mixed := buildMixedHorizonCommits(base)
+	mixedSigs := Compute(mixed, opts)
+	assertValidDescriptive(t, mixedSigs)
+	mixCC := findSignal(t, mixedSigs, "scout.cochange_coupling@1", "pkg", "2026-Q1")
+	assertFloatNear(t, "mixed cochange_coupling", mixCC.Value, 0.5)
+	assertFloatNear(t, "mixed numerator", mixCC.Numerator, 10)
+	assertFloatNear(t, "mixed denominator", mixCC.Denominator, 20)
+	if mixCC.Detail["coupled"] != 10 || mixCC.Detail["observed"] != 20 {
+		t.Fatalf("mixed detail = %+v, want coupled=10 observed=20", mixCC.Detail)
+	}
+
+	// Dropping one complete-horizon commit leaves 25 total changes but only 19 observed (<20).
+	borderSigs := Compute(mixed[1:], opts)
+	assertValidDescriptive(t, borderSigs)
+	borderCC := findSignal(t, borderSigs, "scout.cochange_coupling@1", "pkg", "2026-Q1")
+	assertMissing(t, "19 observed + 6 incomplete", borderCC, domain.SignalInsufficient)
+	if borderCC.Detail["observed"] != 19 || borderCC.Detail["coupled"] != 9 {
+		t.Fatalf("border detail = %+v, want coupled=9 observed=19", borderCC.Detail)
+	}
+}
+
+func buildMixedHorizonCommits(base time.Time) []Commit {
+	commits := make([]Commit, 0, 26)
+	for i := 0; i < 10; i++ {
+		t0 := base.Add(time.Duration(i*48) * time.Hour)
+		commits = append(commits,
+			Commit{Hash: fmt.Sprintf("ca%02d", i), AuthorName: "dev", AuthorEmail: "d@e.com", Time: t0, Parents: 1,
+				Files: []FileChange{{Path: "pkg/a.go", Added: 2}}},
+			Commit{Hash: fmt.Sprintf("cb%02d", i), AuthorName: "dev", AuthorEmail: "d@e.com", Time: t0.Add(4 * time.Hour), Parents: 1,
+				Files: []FileChange{{Path: "pkg/b.go", Added: 2}}},
+		)
+	}
+	for j := 0; j < 5; j++ {
+		commits = append(commits, Commit{
+			Hash: fmt.Sprintf("tail%02d", j), AuthorName: "dev", AuthorEmail: "d@e.com",
+			Time: base.Add(time.Duration(500+j*2) * time.Hour), Parents: 1,
+			Files: []FileChange{{Path: "pkg/solo.go", Added: 1}},
+		})
+	}
+	commits = append(commits, Commit{
+		Hash: "tail05", AuthorName: "dev", AuthorEmail: "d@e.com",
+		Time: base.Add(510 * time.Hour), Parents: 1,
+		Files: []FileChange{{Path: "pkg/x.go", Added: 1}, {Path: "pkg/y.go", Added: 1}},
+	})
+	return commits
+}

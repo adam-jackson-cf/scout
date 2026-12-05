@@ -1,6 +1,7 @@
 package history
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -349,20 +350,22 @@ func sortSiblingHints(hints []SiblingHint) {
 }
 
 // coChangeCoupling computes scout.cochange_coupling@1 for a scope window:
-// fraction of scope changes participating in a same-commit or 24h-delayed
-// sibling pair, with pair breakdowns in Detail.
+// fraction of scope changes with a complete 24h observation horizon that
+// participate in a same-commit or 24h-delayed sibling pair, with pair
+// breakdowns in Detail.
 func (s *scopeWindow) coChangeCoupling(all []change) domain.Signal {
 	sig := s.base("scout.cochange_coupling@1")
-	if sig, bad := s.insufficient(sig, len(s.items)); bad {
-		return sig
+	coupled, observed := s.countCoupledChanges(all)
+	if observed < MinChanges {
+		reason := fmt.Sprintf("%d changes with complete 24h observation < %d", observed, MinChanges)
+		return markMissing(withDetail(sig, map[string]any{"coupled": coupled, "observed": observed}), "insufficient", reason)
 	}
 	winChanges := windowChangesWithLookahead(all, s.w)
 	counts := collectCoChangeCounts(winChanges)
-	coupled := s.countCoupledChanges(all)
 	pairs := filterScopePairs(counts.pairs(), s.sc)
-	den := float64(len(s.items))
+	den := float64(observed)
 	sig = setValue(sig, float64(coupled)/den, float64(coupled), den)
-	return withDetail(sig, coChangeDetail(pairs))
+	return withDetail(sig, coChangeDetail(pairs, coupled, observed))
 }
 
 func windowChangesWithLookahead(all []change, w Window) []change {
@@ -376,14 +379,17 @@ func windowChangesWithLookahead(all []change, w Window) []change {
 	return out
 }
 
-func (s *scopeWindow) countCoupledChanges(all []change) int {
-	coupled := 0
+func (s *scopeWindow) countCoupledChanges(all []change) (coupled, observed int) {
 	for _, it := range s.items {
+		if it.c.t.Add(CoChangeHorizon).After(s.end) {
+			continue // incomplete 24h observation
+		}
+		observed++
 		if hasCoChangeSibling(it.c, all) {
 			coupled++
 		}
 	}
-	return coupled
+	return coupled, observed
 }
 
 // hasCoChangeSibling reports whether c has a same-commit or 24h-delayed
@@ -431,7 +437,7 @@ func filterScopePairs(pairs []CoChangePair, sc Scope) []CoChangePair {
 	return out
 }
 
-func coChangeDetail(pairs []CoChangePair) map[string]any {
+func coChangeDetail(pairs []CoChangePair, coupled, observed int) map[string]any {
 	samePairs, delayedPairs, strongPairs := 0, 0, 0
 	sameEvents, delayedEvents := 0, 0
 	for _, p := range pairs {
@@ -452,6 +458,8 @@ func coChangeDetail(pairs []CoChangePair) map[string]any {
 		delayedShare = float64(delayedEvents) / float64(total)
 	}
 	return map[string]any{
+		"coupled":               coupled,
+		"observed":              observed,
 		"same_commit_pairs":     samePairs,
 		"delayed_24h_pairs":     delayedPairs,
 		"strong_pairs":          strongPairs,
