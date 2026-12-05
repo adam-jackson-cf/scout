@@ -66,7 +66,16 @@ func Head(ctx context.Context, repo string) (string, error) {
 // Load reads every commit reachable from HEAD with numstat, oldest first
 // (author time, then hash). Rename detection is off so a path is a path.
 func Load(ctx context.Context, repo string) ([]Commit, error) {
-	out, err := runGit(ctx, repo, "log", "--no-renames", "--numstat",
+	return LoadRef(ctx, repo, "HEAD")
+}
+
+// LoadRef reads every commit reachable from ref with numstat, oldest first
+// (author time, then hash). Rename detection is off so a path is a path.
+func LoadRef(ctx context.Context, repo, ref string) ([]Commit, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	out, err := runGit(ctx, repo, "log", ref, "--no-renames", "--numstat",
 		"--format="+recSep+"%H"+fieldSp+"%an"+fieldSp+"%ae"+fieldSp+"%at"+fieldSp+"%P")
 	if err != nil {
 		return nil, err

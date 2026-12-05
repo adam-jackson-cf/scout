@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"scout/internal/domain"
+	"scout/internal/guardrails"
+	"scout/internal/history"
 	"scout/internal/measures"
 )
 
@@ -74,7 +76,7 @@ func ComputeDeltas(ctx context.Context, root, mergeBase string, changed []string
 	if len(changedProd) == 0 {
 		return report
 	}
-	headPop, basePop, err := deltaPopulations(ctx, root, mergeBase, changedProd)
+	inv, basePop, err := deltaPopulations(ctx, root, mergeBase, changedProd)
 	if err != nil {
 		report.Unmeasured = append(report.Unmeasured, "delta rules: "+err.Error())
 		return report
@@ -91,11 +93,27 @@ func ComputeDeltas(ctx context.Context, root, mergeBase string, changed []string
 		return report
 	}
 
-	run := deltaRun{root: root, baseRoot: tmp, mergeBase: mergeBase, changedProd: changedProd, extracted: extracted, tools: tools, report: &report}
-	report.Issues = append(report.Issues, run.ccDeltas(ctx)...)
-	report.Issues = append(report.Issues, run.dupDeltas(ctx, headPop)...)
+	run := deltaRun{
+		root: root, baseRoot: tmp, mergeBase: mergeBase,
+		changed: changed, changedProd: changedProd, headInv: inv,
+		extracted: extracted, tools: tools, report: &report,
+	}
+	run.collect(ctx)
 	sortDeltaIssues(report.Issues)
 	return report
+}
+
+func (r deltaRun) collect(ctx context.Context) {
+	commits, histErr := history.LoadRef(ctx, r.root, r.mergeBase)
+	if histErr != nil {
+		r.report.Unmeasured = append(r.report.Unmeasured, DeltaCoChangeSiblingRule+": history: "+histErr.Error())
+	}
+	r.report.Issues = append(r.report.Issues, r.lizardDeltas(ctx, commits)...)
+	r.report.Issues = append(r.report.Issues, r.dupDeltas(ctx, r.headInv.prodPop)...)
+	r.report.Issues = append(r.report.Issues, pairedTestGapDeltas(r.changedProd, r.changed, r.headInv.tests, r.mergeBase)...)
+	if histErr == nil {
+		r.report.Issues = append(r.report.Issues, coChangeSiblingDeltas(commits, r.changed, r.headInv.existing, r.mergeBase)...)
+	}
 }
 
 func deltaChangedProduction(root string, changed []string) map[string]bool {
@@ -110,19 +128,25 @@ func deltaChangedProduction(root string, changed []string) map[string]bool {
 	return changedProd
 }
 
-func deltaPopulations(ctx context.Context, root, mergeBase string, changedProd map[string]bool) ([]string, []string, error) {
-	headPop, err := deltaHeadPopulation(ctx, root, changedProd)
+type headInventory struct {
+	prodPop  []string
+	tests    []string
+	existing map[string]bool
+}
+
+func deltaPopulations(ctx context.Context, root, mergeBase string, changedProd map[string]bool) (headInventory, []string, error) {
+	inv, err := deltaHeadInventory(ctx, root, changedProd)
 	if err != nil {
-		return nil, nil, err
+		return headInventory{}, nil, err
 	}
 	basePop, err := deltaBasePopulation(ctx, root, mergeBase)
 	if err != nil {
-		return nil, nil, err
+		return headInventory{}, nil, err
 	}
-	if len(headPop) > deltaMaxFiles || len(basePop) > deltaMaxFiles {
-		headPop, basePop = sortedKeys(changedProd), sortedKeys(changedProd)
+	if len(inv.prodPop) > deltaMaxFiles || len(basePop) > deltaMaxFiles {
+		inv.prodPop, basePop = sortedKeys(changedProd), sortedKeys(changedProd)
 	}
-	return headPop, basePop, nil
+	return inv, basePop, nil
 }
 
 func sortDeltaIssues(issues []DeltaIssue) {
@@ -134,38 +158,64 @@ func sortDeltaIssues(issues []DeltaIssue) {
 		if a.Line != b.Line {
 			return a.Line < b.Line
 		}
-		return a.Rule < b.Rule
+		if a.Rule != b.Rule {
+			return a.Rule < b.Rule
+		}
+		if a.Partner != b.Partner {
+			return a.Partner < b.Partner
+		}
+		return a.ID < b.ID
 	})
 }
 
 type deltaRun struct {
 	root, baseRoot, mergeBase string
+	changed                   []string
 	changedProd               map[string]bool
+	headInv                   headInventory
 	extracted                 map[string]bool
 	tools                     measures.Tools
 	report                    *DeltaReport
 }
 
-func (r deltaRun) ccDeltas(ctx context.Context) []DeltaIssue {
+func (r deltaRun) lizardDeltas(ctx context.Context, commits []history.Commit) []DeltaIssue {
+	headPaths := sortedKeys(r.changedProd)
 	basePaths := ccDeltaPaths(r.changedProd, r.extracted)
-	if len(basePaths) == 0 {
-		return nil
-	}
-	head, err := r.tools.RunLizard(ctx, r.root, basePaths)
+	head, err := r.tools.RunLizard(ctx, r.root, headPaths)
 	if err != nil {
 		r.report.Unmeasured = append(r.report.Unmeasured, DeltaCCRule+": lizard: "+err.Error())
 		return nil
 	}
-	base, err := r.tools.RunLizard(ctx, r.baseRoot, basePaths)
-	if err != nil {
-		r.report.Unmeasured = append(r.report.Unmeasured, DeltaCCRule+": lizard: "+err.Error())
-		return nil
+	base := map[string]measures.FileMeasure{}
+	if len(basePaths) > 0 {
+		base, err = r.tools.RunLizard(ctx, r.baseRoot, basePaths)
+		if err != nil {
+			r.report.Unmeasured = append(r.report.Unmeasured, DeltaCCRule+": lizard: "+err.Error())
+			return nil
+		}
 	}
 	var out []DeltaIssue
 	for _, path := range basePaths {
 		out = append(out, ccFileDeltas(path, head, base, r.mergeBase)...)
 	}
+	churnIntensity := recentChurnForHead(commits, head)
+	out = append(out, monolithGrowthDeltas(monolithDeltaInput{
+		paths: headPaths, head: head, base: base, churnIntensity: churnIntensity, mergeBase: r.mergeBase,
+	})...)
 	return out
+}
+
+func recentChurnForHead(commits []history.Commit, head map[string]measures.FileMeasure) map[string]float64 {
+	if len(commits) == 0 || len(head) == 0 {
+		return nil
+	}
+	files := make(map[string]history.FileMetric, len(head))
+	for p, m := range head {
+		files[p] = history.FileMetric{CC: float64(m.FileCC()), NLOC: m.NLOC}
+	}
+	return history.RecentFileChurnIntensity(commits, history.Options{
+		Eligible: measures.IsProductionSource, Files: files,
+	}, deltaRecentChurnWindow)
 }
 
 func ccDeltaPaths(changedProd map[string]bool, extracted map[string]bool) []string {
@@ -347,26 +397,38 @@ func sortedKeys(set map[string]bool) []string {
 	return out
 }
 
-// deltaHeadPopulation is the head clone population: tracked and untracked
-// non-ignored production source plus the changed files.
-func deltaHeadPopulation(ctx context.Context, root string, changedProd map[string]bool) ([]string, error) {
-	set := map[string]bool{}
+// deltaHeadInventory lists tracked and untracked non-ignored files in head:
+// the production-source clone population, test files (for paired-test gaps),
+// and the full existing-file set (for co-change sibling checks).
+func deltaHeadInventory(ctx context.Context, root string, changedProd map[string]bool) (headInventory, error) {
+	prod := map[string]bool{}
+	existing := map[string]bool{}
+	tests := map[string]bool{}
 	for path := range changedProd {
-		set[path] = true
+		prod[path] = true
+		existing[path] = true
 	}
 	out, err := git(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
-		return nil, fmt.Errorf("list head files: %w", err)
+		return headInventory{}, fmt.Errorf("list head files: %w", err)
 	}
 	for _, name := range strings.Split(string(out), "\x00") {
-		if name == "" || !measures.IsProductionSource(name) {
+		if name == "" {
 			continue
 		}
-		if info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(name))); statErr == nil && info.Mode().IsRegular() {
-			set[name] = true
+		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+		if statErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		existing[name] = true
+		if measures.IsProductionSource(name) {
+			prod[name] = true
+		}
+		if guardrails.IsTestPath(name) {
+			tests[name] = true
 		}
 	}
-	return sortedKeys(set), nil
+	return headInventory{prodPop: sortedKeys(prod), tests: sortedKeys(tests), existing: existing}, nil
 }
 
 // deltaBasePopulation is the production source tracked at the merge base.
@@ -504,11 +566,8 @@ func (d DeltaIssue) observation(runID string, now time.Time) domain.Observation 
 		quote += fmt.Sprintf(" threshold=%d", d.Threshold)
 	}
 	quote += " baseRevision=" + d.BaseRev
-	category := "complexity-delta"
-	if d.Partner != "" {
-		category = "clone-delta"
-	}
 	rule, version, _ := strings.Cut(d.Rule, "@")
+	category := deltaCategory(rule)
 	sum := sha256.Sum256([]byte(strings.Join([]string{runID, d.Rule, d.Path, d.Function, d.Partner}, "\x00")))
 	return domain.Observation{
 		ObservationID: "delta:" + hex.EncodeToString(sum[:12]), RunID: runID, Source: "delta",

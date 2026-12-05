@@ -198,7 +198,7 @@ func TestAllLaneSignalsCarryBareHexDigests(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"cc", "cycle_mass", "changes"} {
+	for _, want := range []string{"cc", "cycle_mass", "changes", "agent_hostile_risk", "cochange_coupling", "visual_churn"} {
 		if !prefixes[want] {
 			t.Fatalf("no %s signal recorded (have %v)", want, prefixes)
 		}

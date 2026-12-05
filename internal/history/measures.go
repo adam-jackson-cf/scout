@@ -244,6 +244,7 @@ func popDigest(metric string, ids []string) string {
 // run blame; call Rework separately (it needs the repo).
 func Compute(commits []Commit, o Options) []domain.Signal {
 	changes, st := buildChanges(commits, o)
+	visualChanges := buildVisualChanges(commits, o)
 	end := o.End
 	if end.IsZero() && len(commits) > 0 {
 		end = commits[len(commits)-1].Time
@@ -260,7 +261,9 @@ func Compute(commits []Commit, o Options) []domain.Signal {
 		for _, w := range wins {
 			ctx := newScopeWindow(sc, w, changes, o, end)
 			sigs = append(sigs, ctx.changesSignal(st), ctx.churn(), ctx.amplification(),
-				ctx.followUp(changes), ctx.ownership(), ctx.hotspot(), ctx.dispersion())
+				ctx.followUp(changes), ctx.ownership(), ctx.hotspot(), ctx.dispersion(),
+				ctx.agentHostileRisk(), ctx.coChangeCoupling(changes),
+				visualChurnSignal(sc, w, visualChanges, o, end))
 			sigs = append(sigs, ctx.prSignals()...)
 		}
 	}
