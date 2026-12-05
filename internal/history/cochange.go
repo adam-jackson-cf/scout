@@ -46,6 +46,11 @@ type SiblingHintOptions struct {
 	MinSupport    int
 	MinConfidence float64
 	MaxHints      int
+	Exists        func(path string) bool // nil: every sibling path is considered live
+}
+
+func (o SiblingHintOptions) exists(path string) bool {
+	return o.Exists == nil || o.Exists(path)
 }
 
 func (o SiblingHintOptions) normalized() SiblingHintOptions {
@@ -293,11 +298,7 @@ func (cc *coChangeCounts) collectHints(changedSet map[string]bool, o Options, cf
 	return hints
 }
 
-func (cc *coChangeCounts) hintsForFile(src string, changedSet map[string]bool, cfg SiblingHintOptions) []SiblingHint {
-	totalCommits := cc.fileCommits[src]
-	if totalCommits < cfg.MinSupport {
-		return nil
-	}
+func (cc *coChangeCounts) candidateSiblings(src string) map[string]bool {
 	candidates := map[string]bool{}
 	for dst := range cc.dirSame[src] {
 		candidates[dst] = true
@@ -305,9 +306,17 @@ func (cc *coChangeCounts) hintsForFile(src string, changedSet map[string]bool, c
 	for dst := range cc.dirDelayed[src] {
 		candidates[dst] = true
 	}
+	return candidates
+}
+
+func (cc *coChangeCounts) hintsForFile(src string, changedSet map[string]bool, cfg SiblingHintOptions) []SiblingHint {
+	totalCommits := cc.fileCommits[src]
+	if totalCommits < cfg.MinSupport {
+		return nil
+	}
 	var out []SiblingHint
-	for dst := range candidates {
-		if changedSet[dst] {
+	for dst := range cc.candidateSiblings(src) {
+		if changedSet[dst] || !cfg.exists(dst) {
 			continue
 		}
 		same := cc.dirSame[src][dst]

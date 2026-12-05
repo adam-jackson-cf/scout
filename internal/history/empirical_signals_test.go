@@ -108,6 +108,45 @@ func TestAgentHostileRiskSignalAndRecentChurnIntensity(t *testing.T) {
 	}
 }
 
+func TestRecentFileChurnIntensityDefaultEndUsesLatestCommit(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	docsLatest := Commit{
+		Hash: "docs-latest", AuthorName: "dev", AuthorEmail: "d@e.com",
+		Time: base.Add(120 * 24 * time.Hour), Parents: 1,
+		Files: []FileChange{{Path: "README.md", Added: 10}},
+	}
+	oldProd := Commit{
+		Hash: "old-prod", AuthorName: "dev", AuthorEmail: "d@e.com",
+		Time: base, Parents: 1,
+		Files: []FileChange{{Path: "pkg/old.go", Added: 200, Removed: 100}},
+	}
+	recentProd := Commit{
+		Hash: "recent-prod", AuthorName: "dev", AuthorEmail: "d@e.com",
+		Time: base.Add(60 * 24 * time.Hour), Parents: 1,
+		Files: []FileChange{{Path: "pkg/recent.go", Added: 100, Removed: 50}},
+	}
+	opts := Options{
+		Eligible: func(p string) bool { return strings.HasSuffix(p, ".go") },
+		Files: map[string]FileMetric{
+			"pkg/old.go":    {NLOC: 300},
+			"pkg/recent.go": {NLOC: 300},
+		},
+	}
+
+	staleOnly := RecentFileChurnIntensity([]Commit{oldProd, docsLatest}, opts, 90*24*time.Hour)
+	if len(staleOnly) != 0 {
+		t.Fatalf("stale production churn counted as recent despite newer docs commit: %+v", staleOnly)
+	}
+
+	// Unsorted input still anchors the default window end at the latest commit overall.
+	mixed := RecentFileChurnIntensity([]Commit{docsLatest, oldProd, recentProd}, opts, 90*24*time.Hour)
+	if _, ok := mixed["pkg/old.go"]; ok {
+		t.Fatalf("stale production file leaked into recent churn: %+v", mixed)
+	}
+	got := mixed["pkg/recent.go"]
+	assertFloatNear(t, "recent production churn intensity", &got, 0.5)
+}
+
 func buildCoChangeCommits(base time.Time) []Commit {
 	var commits []Commit
 	for i := 0; i < 4; i++ {

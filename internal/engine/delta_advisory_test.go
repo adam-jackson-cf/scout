@@ -139,6 +139,32 @@ func TestCoChangeSiblingDeltasAndSummaryLimit(t *testing.T) {
 	assertSummaryRespectsLimitForDescriptiveDeltas(t)
 }
 
+func TestCoChangeSiblingDeltasSkipDeletedBeforeCap(t *testing.T) {
+	base := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	siblings := make([]string, 0, 18)
+	for i := 1; i <= 12; i++ {
+		siblings = append(siblings, fmt.Sprintf("pkg/a_del%02d.go", i))
+	}
+	headExists := map[string]bool{"pkg/core.go": true}
+	for i := 1; i <= 6; i++ {
+		p := fmt.Sprintf("pkg/z_live%d.go", i)
+		siblings = append(siblings, p)
+		headExists[p] = true
+	}
+	commits := buildCoChangeAdvisoryCommits(base, siblings)
+
+	issues := coChangeSiblingDeltas(commits, []string{"pkg/core.go"}, headExists, "base789")
+	if len(issues) != deltaCoChangeMaxHints {
+		t.Fatalf("want %d live sibling hints after skipping 12 deleted siblings, got %d: %+v", deltaCoChangeMaxHints, len(issues), issues)
+	}
+	for i, iss := range issues {
+		want := fmt.Sprintf("pkg/z_live%d.go", i+1)
+		if iss.Partner != want {
+			t.Fatalf("issue[%d].Partner = %q, want %q", i, iss.Partner, want)
+		}
+	}
+}
+
 func assertSummaryRespectsLimitForDescriptiveDeltas(t *testing.T) {
 	t.Helper()
 	var attributed []domain.AttributedIssue

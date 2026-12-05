@@ -168,18 +168,17 @@ func coChangeSiblingDeltas(commits []history.Commit, changed []string, headExist
 	eligible := func(p string) bool {
 		return measures.IsProductionSource(p) || history.IsVisualSurface(p)
 	}
+	var exists func(string) bool
+	if headExists != nil {
+		exists = func(p string) bool { return headExists[p] }
+	}
 	hints := history.MissingSiblingHints(commits, history.Options{Eligible: eligible}, changed, history.SiblingHintOptions{
-		MaxHints: deltaCoChangeMaxHints * 2,
+		MaxHints: deltaCoChangeMaxHints,
+		Exists:   exists,
 	})
-	var out []DeltaIssue
+	out := make([]DeltaIssue, 0, len(hints))
 	for _, hint := range hints {
-		if headExists != nil && !headExists[hint.SiblingPath] {
-			continue
-		}
 		out = append(out, coChangeSiblingIssue(hint, mergeBase))
-		if len(out) >= deltaCoChangeMaxHints {
-			break
-		}
 	}
 	return out
 }

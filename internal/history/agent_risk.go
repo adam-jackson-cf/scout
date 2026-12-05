@@ -180,10 +180,23 @@ func RecentFileChurnIntensity(commits []Commit, o Options, span time.Duration) m
 	}
 	end := o.End
 	if end.IsZero() {
-		end = changes[len(changes)-1].t
+		end = latestCommitTime(commits)
 	}
 	churn := churnInRange(changes, end.Add(-span), end)
 	return normalizeChurnByNLOC(churn, o.Files)
+}
+
+func latestCommitTime(commits []Commit) time.Time {
+	if len(commits) == 0 {
+		return time.Time{}
+	}
+	latest := commits[0].Time
+	for _, c := range commits[1:] {
+		if c.Time.After(latest) {
+			latest = c.Time
+		}
+	}
+	return latest
 }
 
 func churnInRange(changes []change, start, end time.Time) map[string]int {
