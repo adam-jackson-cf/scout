@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"scout/internal/artifacts"
 	"scout/internal/domain"
@@ -129,10 +130,7 @@ func runHistoryLane(ctx context.Context, in historyLaneInput) domain.LaneHealth 
 		return health
 	}
 	health.Units = len(commits)
-	var scopes []history.Scope
-	for _, scope := range measures.BuildScopes(measures.Candidates(files), nil) {
-		scopes = append(scopes, history.FileSetScope(scope.Kind, scope.Anchor, scope.Paths))
-	}
+	scopes := buildHistoryScopes(files)
 	var metrics map[string]history.FileMetric
 	if result.Lizard != nil {
 		metrics = make(map[string]history.FileMetric, len(result.Lizard))
@@ -160,4 +158,52 @@ func runHistoryLane(ctx context.Context, in historyLaneInput) domain.LaneHealth 
 		health.Status, health.Reason = domain.LaneFailed, fmt.Sprintf("record signals: %v", err)
 	}
 	return health
+}
+
+type historyScopeBuilder struct {
+	kindByAnchor  map[string]string
+	pathsByAnchor map[string]map[string]bool
+}
+
+func (b *historyScopeBuilder) add(kind, anchor, p string) {
+	if _, ok := b.kindByAnchor[anchor]; !ok {
+		b.kindByAnchor[anchor] = kind
+	}
+	set := b.pathsByAnchor[anchor]
+	if set == nil {
+		set = map[string]bool{}
+		b.pathsByAnchor[anchor] = set
+	}
+	set[p] = true
+}
+
+func (b *historyScopeBuilder) build() []history.Scope {
+	anchors := make([]string, 0, len(b.pathsByAnchor))
+	for anchor := range b.pathsByAnchor {
+		anchors = append(anchors, anchor)
+	}
+	sort.Strings(anchors)
+	scopes := make([]history.Scope, 0, len(anchors))
+	for _, anchor := range anchors {
+		scopes = append(scopes, history.FileSetScope(b.kindByAnchor[anchor], anchor, sortedKeys(b.pathsByAnchor[anchor])))
+	}
+	return scopes
+}
+
+// buildHistoryScopes combines production-source directory scopes with
+// visual-surface files (history.IsVisualSurface) so scout.visual_churn@1 can
+// observe .html/.htm/.tsx/.jsx/.css without altering measures.sourceExtensions.
+func buildHistoryScopes(files []domain.File) []history.Scope {
+	b := historyScopeBuilder{kindByAnchor: map[string]string{}, pathsByAnchor: map[string]map[string]bool{}}
+	for _, scope := range measures.BuildScopes(measures.Candidates(files), nil) {
+		for _, p := range scope.Paths {
+			b.add(scope.Kind, scope.Anchor, p)
+		}
+	}
+	for _, file := range files {
+		if !file.Excluded && file.Eligible && history.IsVisualSurface(file.Path) {
+			b.add(domain.SignalScopeDirectory, measures.DirectoryScope(file.Path), file.Path)
+		}
+	}
+	return b.build()
 }

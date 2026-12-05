@@ -32,6 +32,71 @@ func isTestPath(p string, l lang) bool {
 	return inTestDir(strings.ToLower(p)) || isTestBase(path.Base(p), l)
 }
 
+// SupportsTestClassification reports whether p has a language extension
+// understood by the guardrails test-path classifier (Go, Python, JS/TS).
+func SupportsTestClassification(p string) bool {
+	return langOf(p) != langNone
+}
+
+// IsTestPath reports whether p is a test file in a supported language based on
+// its directory segments or filename conventions.
+func IsTestPath(p string) bool {
+	l := langOf(p)
+	if l == langNone {
+		return false
+	}
+	return isTestPath(p, l)
+}
+
+// IsPairedTest reports whether testPath is a paired test file for production
+// source file prodPath in the same language.
+func IsPairedTest(prodPath, testPath string) bool {
+	pl, tl := langOf(prodPath), langOf(testPath)
+	if pl == langNone || pl != tl || isTestPath(prodPath, pl) || !isTestPath(testPath, tl) {
+		return false
+	}
+	prodStem := fileStem(path.Base(prodPath))
+	testStem := testFileStem(path.Base(testPath), tl)
+	if prodStem == "" || testStem == "" {
+		return false
+	}
+	return stemsPair(pl, prodPath, testPath, prodStem, testStem)
+}
+
+func stemsPair(l lang, prodPath, testPath, prodStem, testStem string) bool {
+	if l == langGo && path.Dir(prodPath) != path.Dir(testPath) {
+		return false
+	}
+	if testStem == prodStem || strings.HasPrefix(testStem, prodStem+"_") {
+		return true
+	}
+	return l == langTS && strings.HasPrefix(testStem, prodStem+".")
+}
+
+func fileStem(base string) string {
+	lower := strings.ToLower(base)
+	return strings.TrimSuffix(lower, path.Ext(lower))
+}
+
+func testFileStem(base string, l lang) string {
+	lower := strings.ToLower(base)
+	stem := fileStem(lower)
+	switch l {
+	case langGo:
+		return strings.TrimSuffix(stem, "_test")
+	case langPython:
+		if lower == "conftest.py" {
+			return ""
+		}
+		stem = strings.TrimPrefix(stem, "test_")
+		return strings.TrimSuffix(stem, "_test")
+	case langTS:
+		stem = strings.TrimSuffix(stem, ".test")
+		return strings.TrimSuffix(stem, ".spec")
+	}
+	return ""
+}
+
 func inTestDir(lower string) bool {
 	for _, seg := range strings.Split(path.Dir(lower), "/") {
 		if seg == "tests" || seg == "test" || seg == "__tests__" {
