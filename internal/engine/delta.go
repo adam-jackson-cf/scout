@@ -74,7 +74,7 @@ func ComputeDeltas(ctx context.Context, root, mergeBase string, changed []string
 	report := DeltaReport{Issues: []DeltaIssue{}}
 	changedProd := deltaChangedProduction(root, changed)
 	if len(changedProd) == 0 {
-		return report
+		return visualOnlyDeltas(ctx, root, mergeBase, changed)
 	}
 	inv, basePop, err := deltaPopulations(ctx, root, mergeBase, changedProd)
 	if err != nil {
@@ -101,6 +101,38 @@ func ComputeDeltas(ctx context.Context, root, mergeBase string, changed []string
 	run.collect(ctx)
 	sortDeltaIssues(report.Issues)
 	return report
+}
+
+// visualOnlyDeltas runs report-only co-change sibling hints when a PR touches
+// visual-surface files (.html, .htm, .jsx, .css) without any production-source
+// changes.
+func visualOnlyDeltas(ctx context.Context, root, mergeBase string, changed []string) DeltaReport {
+	report := DeltaReport{Issues: []DeltaIssue{}}
+	if !hasChangedVisual(changed) {
+		return report
+	}
+	inv, err := deltaHeadInventory(ctx, root, nil)
+	if err != nil {
+		report.Unmeasured = append(report.Unmeasured, DeltaCoChangeSiblingRule+": "+err.Error())
+		return report
+	}
+	commits, err := history.LoadRef(ctx, root, mergeBase)
+	if err != nil {
+		report.Unmeasured = append(report.Unmeasured, DeltaCoChangeSiblingRule+": history: "+err.Error())
+		return report
+	}
+	report.Issues = append(report.Issues, coChangeSiblingDeltas(commits, changed, inv.existing, mergeBase)...)
+	sortDeltaIssues(report.Issues)
+	return report
+}
+
+func hasChangedVisual(changed []string) bool {
+	for _, path := range changed {
+		if history.IsVisualSurface(path) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r deltaRun) collect(ctx context.Context) {

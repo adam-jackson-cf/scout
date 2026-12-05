@@ -377,6 +377,9 @@ func (s *scopeWindow) countCoupledChanges(all []change) int {
 	return coupled
 }
 
+// hasCoChangeSibling reports whether c has a same-commit or 24h-delayed
+// sibling in all. Callers must pass all sorted in ascending timestamp order
+// (as produced by buildChanges).
 func hasCoChangeSibling(c change, all []change) bool {
 	paths := uniqueChangePaths(c)
 	if len(paths) > 1 {
@@ -386,18 +389,24 @@ func hasCoChangeSibling(c change, all []change) bool {
 		return false
 	}
 	only := paths[0]
-	for _, other := range all {
-		dt := other.t.Sub(c.t)
-		if dt <= 0 {
-			continue
-		}
-		if dt > CoChangeHorizon {
+	start := sort.Search(len(all), func(i int) bool {
+		return all[i].t.After(c.t)
+	})
+	for _, other := range all[start:] {
+		if other.t.Sub(c.t) > CoChangeHorizon {
 			break
 		}
-		for _, f := range other.files {
-			if f.Path != only {
-				return true
-			}
+		if hasOtherPath(other.files, only) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasOtherPath(files []FileChange, only string) bool {
+	for _, f := range files {
+		if f.Path != only {
+			return true
 		}
 	}
 	return false

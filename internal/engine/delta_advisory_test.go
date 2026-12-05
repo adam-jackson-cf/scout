@@ -32,6 +32,7 @@ func TestPairedTestGapDeltasAcrossLanguages(t *testing.T) {
 	headTests := []string{
 		"internal/auth/login_test.go",
 		"tests/test_billing.py",
+		"pkg/test_auth.py",
 		"src/ui/Button.test.tsx",
 		"tests/client.spec.js",
 	}
@@ -39,13 +40,14 @@ func TestPairedTestGapDeltasAcrossLanguages(t *testing.T) {
 		"internal/auth/login.go":  true,
 		"internal/auth/tokens.go": true,
 		"pkg/billing.py":          true,
+		"pkg/test_auth.py":        true,
 		"src/ui/Button.tsx":       true,
 		"src/api/client.js":       true,
 		"src/lib.rs":              true,
 	}
 	changed := []string{
 		"internal/auth/login.go", "internal/auth/tokens.go",
-		"pkg/billing.py", "tests/test_billing.py",
+		"pkg/billing.py", "tests/test_billing.py", "pkg/test_auth.py",
 		"src/ui/Button.tsx", "src/api/client.js", "tests/client.spec.js", "src/lib.rs",
 	}
 	issues := pairedTestGapDeltas(changedProd, changed, headTests, "base123")

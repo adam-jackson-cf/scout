@@ -41,7 +41,7 @@ func pairedTestGapDeltas(changedProd map[string]bool, changed, headTests []strin
 	changedTests := filterTestPaths(changed)
 	var out []DeltaIssue
 	for _, prod := range sortedKeys(changedProd) {
-		if !guardrails.SupportsTestClassification(prod) {
+		if !guardrails.SupportsTestClassification(prod) || guardrails.IsTestPath(prod) {
 			continue
 		}
 		if hasPairedTest(prod, changedTests) {

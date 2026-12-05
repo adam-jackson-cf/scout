@@ -275,3 +275,35 @@ func TestVisualChurnSignal(t *testing.T) {
 	assertMissing(t, "api visual_churn", findSignal(t, sigs, "scout.visual_churn@1", "api", "2026-Q1"), domain.SignalUnmeasured)
 	assertMissing(t, "few visual changes", findSignal(t, Compute(commits[:3], opts), "scout.visual_churn@1", "web", "2026-Q1"), domain.SignalInsufficient)
 }
+
+func TestHasCoChangeSiblingWindowBounds(t *testing.T) {
+	base := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	mk := func(dt time.Duration, paths ...string) change {
+		files := make([]FileChange, 0, len(paths))
+		for _, p := range paths {
+			files = append(files, FileChange{Path: p, Added: 1})
+		}
+		return change{t: base.Add(dt), files: files}
+	}
+	target := mk(0, "pkg/a.go")
+	all := []change{
+		mk(-time.Hour, "pkg/earlier.go"),
+		mk(0, "pkg/same_ts.go"),
+		mk(time.Hour, "pkg/a.go"),
+		mk(CoChangeHorizon, "pkg/at_edge.go"),
+		mk(CoChangeHorizon+time.Second, "pkg/too_late.go"),
+	}
+	if !hasCoChangeSibling(target, all) {
+		t.Fatal("expected sibling at exact 24h boundary to match")
+	}
+	withoutEdge := []change{all[0], all[1], all[2], all[4]}
+	if hasCoChangeSibling(target, withoutEdge) {
+		t.Fatal("expected commits <=t, same-file, or >24h not to match")
+	}
+	if !hasCoChangeSibling(mk(0, "pkg/a.go", "pkg/b.go"), nil) {
+		t.Fatal("same-commit multi-file change should match immediately")
+	}
+	if hasCoChangeSibling(mk(0), all) {
+		t.Fatal("empty change should not match")
+	}
+}
