@@ -186,3 +186,46 @@ func TestDeltaPopulationGitFailureIsUnmeasuredNeverACloneAdded(t *testing.T) {
 		t.Fatalf("an unreadable base population must be unmeasured, not an empty base: %+v", report)
 	}
 }
+
+func TestDeltaVisualOnlyChangeGetsCoChangeSiblingHint(t *testing.T) {
+	root, _ := deltaRepo(t, map[string]string{
+		"web/index.html": "<h1>v1</h1>\n",
+		"web/styles.css": "body { color: #111; }\n",
+	})
+	commitChange(t, root, map[string]string{
+		"web/index.html": "<h1>v2</h1>\n",
+		"web/styles.css": "body { color: #222; }\n",
+	})
+	commitChange(t, root, map[string]string{
+		"web/index.html": "<h1>v3</h1>\n",
+		"web/styles.css": "body { color: #333; }\n",
+	})
+	base := deltaGit(t, root, "rev-parse", "HEAD")
+
+	changed := commitChange(t, root, map[string]string{
+		"web/index.html": "<h1>v4</h1>\n",
+	})
+	report := ComputeDeltas(boundedTestContext(t), root, base, changed, measures.Tools{})
+	if len(report.Unmeasured) != 0 {
+		t.Fatalf("unmeasured: %v", report.Unmeasured)
+	}
+	if len(report.Issues) != 1 {
+		t.Fatalf("want 1 visual co-change sibling hint, got %+v", report.Issues)
+	}
+	iss := report.Issues[0]
+	assertVisualSiblingIssue(t, iss, base)
+	docs := ComputeDeltas(boundedTestContext(t), root, base, []string{"README.md"}, measures.Tools{})
+	if len(docs.Issues) != 0 || len(docs.Unmeasured) != 0 {
+		t.Fatalf("docs-only change should emit no issues/unmeasured: %+v", docs)
+	}
+}
+
+func assertVisualSiblingIssue(t *testing.T, iss DeltaIssue, base string) {
+	t.Helper()
+	if iss.Rule != "delta.cochange-sibling-hint@1" || iss.Claim != domain.ClaimDescriptive || iss.Mode != deltaMode {
+		t.Fatalf("unexpected identity: %+v", iss)
+	}
+	if iss.Path != "web/index.html" || iss.Partner != "web/styles.css" || iss.BaseRev != base {
+		t.Fatalf("unexpected visual co-change sibling target: %+v", iss)
+	}
+}
